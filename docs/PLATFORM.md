@@ -28,6 +28,12 @@ Windows and drawing:
 - **`IconKind.Emoji`** draws what is not an emoji in black, so symbols are text instead.
 - **`Window.screenshot`** leaves out the glass.
 
+Open at login:
+
+- **macOS keeps one login entry for each bundle identifier**, with the path of one app. A copy that asks for its state, as the settings do,
+  moves the entry to itself. If that copy is then deleted, nothing starts at login, although the switch still says on. Opening the settings
+  of the right copy moves the entry back.
+
 Shortcuts and the clipboard:
 
 - **A successful claim does not prove that a shortcut is free.** macOS lets two programs claim the same one, and both then open.
@@ -65,7 +71,7 @@ To run Bloodcast without touching your own data, clipboard or shortcuts:
   the recorder reads the real clipboard. Make it refuse to start without a private one. A private pasteboard never makes macOS ask,
   so also test with the real one's state.
 - **Shortcuts:** define `RegisterEventHotKey` and `CopySymbolicHotKeys`.
-- **Login item and System Settings:** replace the methods of `SMAppService`, and `NSWorkspace.openURL:`.
+- **Login item and System Settings:** use another bundle identifier, or [your own login entry moves](#traps). Replace the methods of `SMAppService`, and `NSWorkspace.openURL:`.
 - **Input:** send emoji to the text field with `insertText:`. A made-up key event carries only characters up to U+FFFF.
 - **One at a time:** two test copies running at once take the keyboard from each other, which hides their panels.
 
@@ -111,7 +117,7 @@ ticket, and packs it. Tried on 22 December 2026, only on this Mac:
   runtime and the timestamp was refused within a few minutes, and the script printed why.
 - The unpacked app passed `codesign --verify --strict --deep` and `xcrun stapler validate`, and `spctl` called it "Notarized
   Developer ID", also with the quarantine mark that a browser sets. It started and quit from a shell.
-- **Not tried:** downloading it with a browser, macOS's question at the first start, whether permissions survive an update,
+- **Not tried:** downloading it with a browser, macOS's question at the first start,
   and any other Mac or macOS version. That an app can update itself was [tried separately](UPDATES.md#what-is-known-and-how).
 
 Notes on every build:
