@@ -4,9 +4,7 @@
 
 # Bloodcast
 
-A small, fast launcher for your Mac. Press Cmd+Space, type a few letters, press Enter.
-
-It has no AI features, no account and no extensions.
+A small, fast launcher for your Mac.
 
 ## What it does
 
@@ -15,10 +13,6 @@ It has no AI features, no account and no extensions.
 - **Finds emoji and symbols**, and copies the one you choose.
 - **Searches the web** with Google, DuckDuckGo, Kagi or an engine you add, in your default browser.
 - **Remembers text and links you copy**, if you turn that on.
-
-## What you need
-
-A Mac with Apple silicon and macOS 15 or later. Bloodcast has only been tried on macOS 27 so far.
 
 ## Install
 
@@ -29,42 +23,22 @@ A Mac with Apple silicon and macOS 15 or later. Bloodcast has only been tried on
 
 You can also [build the app yourself](CONTRIBUTING.md#build-the-app).
 
-Bloodcast then waits in the background, with an icon in the menu bar and none in the Dock.
-
 If macOS asks whether Bloodcast may access your Desktop, Documents or Downloads, allow it to find files there. If you
 refuse, everything else still works.
 
-### Use Cmd+Space
-
-Spotlight normally has this shortcut. Until you turn it off there, **Option+Space** opens Bloodcast instead.
-
-1. Open System Settings > Keyboard, and click "Keyboard Shortcuts…".
-2. Choose Spotlight, and turn off "Show Spotlight search".
-3. Click Done. Bloodcast switches to Cmd+Space by itself. If it does not, quit and reopen it.
-
-### Settings
-
-Click the menu bar icon and choose "Settings…", type `settings` in Bloodcast, or press Cmd+, while it is showing. There
-you can choose other shortcuts, or turn on "Open at login" to have Bloodcast ready whenever you start your Mac. To quit,
-use the menu bar icon or type `quit`.
-
 ## Use
 
-| Key | What it does |
-|---|---|
-| Cmd+Space | Show or hide Bloodcast |
-| Up, Down | Move through the results |
-| Enter | Open, copy or search |
+| Key       | What it does                          |
+| --------- | ------------------------------------- |
+| Cmd+Space | Show or hide Bloodcast                |
+| Up, Down  | Move through the results              |
+| Enter     | Open, copy or search                  |
 | Cmd+Enter | Show an app, file or folder in Finder |
-| Esc | Clear the text, then hide |
-| Cmd+, | Open settings |
-| Cmd+Q | Quit |
+| Esc       | Clear the text, then hide             |
+| Cmd+,     | Open settings                         |
+| Cmd+Q     | Quit                                  |
 
 - **Emoji and symbols:** start with `:`, as in `:rocket` or `:arrow`. Press Enter to copy, then paste where you want it.
-- **Web search:** it is the last result, and the first when nothing else matches. Choose the search engine in the settings.
-- **Files:** type at least two characters. Bloodcast searches names, not contents. It leaves out hidden files, your
-  Library folder, and folders that developer tools fill, such as `node_modules`. Leave out more
-  with "Add Folder…" in the settings.
 
 ### Clipboard history
 
@@ -89,17 +63,6 @@ It keeps the last 500 items for up to 30 days. Pictures, files and texts over 10
 
 - **Looking for updates** is off until you turn it on. Bloodcast then asks GitHub once a day whether there is a new version.
   GitHub sees your internet address, but nothing about you or what you do in Bloodcast. "Check Now" in the settings asks once.
-
-## Update
-
-If you let Bloodcast look for updates, its menu bar menu and settings say when there is a new version. Click "Update and
-Restart" in the settings. Bloodcast downloads it, checks that it is genuine, and restarts. If the new version does not start,
-the old one goes back.
-
-Version 0.1.0 cannot do this, and neither can a copy outside the Applications folder. Then quit Bloodcast, download the
-[latest release](https://github.com/asyarb/bloodcast/releases/latest), replace the app in your Applications folder, and open it.
-
-Your settings and history are kept. macOS may ask for folder access again.
 
 ## Uninstall
 
