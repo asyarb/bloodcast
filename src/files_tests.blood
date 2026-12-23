@@ -198,3 +198,17 @@ test "a damaged index file is refused, wherever the damage is, and never a crash
     }
     assert refused > 0
 }
+
+priv fn mode_when_saved(dir: str) -> u16 needs { std.sys.Fs } fails { std.sys.IoError } {
+    bloodcast.files.save(bloodcast.index.tests.index_of(["a.txt"]), dir, rules())?
+    std.sys.Fs.stat(std.path.join(dir, "files.index"))?.mode & 511
+}
+
+test "on a real disk, only the user can read the names of the files" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("bloodcast")?
+        let got = try mode_when_saved(t.path())
+        std.r#test.TempDir.close(move t)?
+        assert got? == 384
+    }
+}

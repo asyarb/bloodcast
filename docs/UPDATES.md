@@ -195,7 +195,7 @@ Nothing appears in the panel, over other windows, or as a notification. Bloodcas
   sleeps until macOS starts it. With updates off, none is created.
 - **Memory:** about 3 MB after the first check, measured in a small program. Bloodcast uses about 70 of its 150 MB.
 - **One trap:** a result must not redraw the panel just after it hides, or the next opening
-  [can take a second](PLATFORM.md#for-later-milestones). It waits, like the clipboard recorder does.
+  [can take a second](PLATFORM.md#traps). It waits, like every worker's result does.
 
 ## Release process
 
@@ -211,7 +211,7 @@ older one as latest protects those who have not updated yet, but takes nobody ba
 
 ## Testing
 
-**Without publishing anything:** a test build, made from a copy of the source as in earlier milestones, reads from `127.0.0.1`, has another
+**Without publishing anything:** a test build, [made from a copy of the source](PLATFORM.md#make-a-test-build), reads from `127.0.0.1`, has another
 identifier, its own data folder and an app folder in a temporary place, and accepts an ad hoc signature for that identifier. A release
 has no switch for any of this.
 

@@ -27,7 +27,7 @@ priv fn finish_jobs(move todo: Vec<bloodcast.worker.Job>) -> u64 needs { std.sys
     let results = std.sync.Channel.new<bloodcast.worker.Outcome>(0)
     for job in move todo { let _ = jobs.send(move job) }
     std.sync.Channel.close(jobs)
-    bloodcast.worker.run(jobs, results, wake_out, "/home/me", store)
+    bloodcast.worker.run(jobs, results, wake_out, std.sync.Atomic.new(bloodcast.worker.NEVER_HIDDEN), "/home/me", store)
     let count = results.len()
     std.sync.Channel.release(move jobs)
     std.sync.Channel.release(move results)
@@ -68,4 +68,28 @@ test "watching rests ten times as long as it worked, but long enough to gather s
     assert bloodcast.worker.rest_after(100 * ms) == 1000 * ms
     assert bloodcast.worker.rest_after(500 * ms) == 5000 * ms
     assert bloodcast.worker.rest_after(std.u64.MAX) == 5000 * ms
+}
+
+priv fn delivered_at(hidden_at: u64) -> u64 needs { std.sys.Clock, std.sys.Clock.TestControl, std.os.Libc, std.sys.ProcSys } fails { std.os.Errno } {
+    let ends = std.sys.PipePair { read: -1, write: -1 }
+    let _ = std.sys.ProcSys.pipe(mut ends)?
+    let wake_in = std.os.from_raw(ends.read)
+    let wake_out = std.os.from_raw(ends.write)
+    let results = std.sync.Channel.new<bloodcast.worker.Outcome>(0)
+    let _ = bloodcast.worker.deliver(results, wake_out, std.sync.Atomic.new(hidden_at), .Saved { count: 0 })
+    std.sync.Channel.release(move results)
+    std.os.close_quiet(move wake_in)
+    std.os.close_quiet(move wake_out)
+    std.sys.Clock.Test.reading()
+}
+
+test "a result waits until a panel that was just hidden can draw again" {
+    provide { std.sys.Clock.Test, std.os.Libc, std.sys.ProcSys } {
+        let ms: u64 = 1000000
+        std.sys.Clock.Test.advance(std.time.nanos(1000 * ms))
+        let start = std.sys.Clock.Test.reading()
+        assert delivered_at(bloodcast.worker.NEVER_HIDDEN)? == start
+        assert delivered_at(start - 500 * ms)? == start
+        assert delivered_at(start - 30 * ms)? == start + 70 * ms
+    }
 }

@@ -36,15 +36,8 @@ pub fn problem(address: str) -> str {
     let lower = std.text.lower(address)
     let start = if lower.starts_with("https://") { 8 } else if lower.starts_with("http://") { 7 } else { return "Start with https://" }
     for c in address.chars() { if c <= 0x20 || c == 0x7f { return "An address cannot contain spaces." } }
-    let rest = address[start..]
-    let end = rest.len()
-    for i in 0..rest.len() {
-        if rest.byte(i) == '/' || rest.byte(i) == '?' || rest.byte(i) == '#' {
-            end = i
-            break
-        }
-    }
-    let host = rest[..end]
+    let rest = address[start..].clone()
+    let host = site(rest)
     let query_decides_which_site_is_asked = host.contains(MARK)
     if query_decides_which_site_is_asked { return "$MARK has to come after the name of the site." }
     if host.is_empty() || host.starts_with(".") || host.starts_with(":") || host.contains("@") { return "The name of the site is missing or not valid." }
@@ -52,10 +45,17 @@ pub fn problem(address: str) -> str {
     ""
 }
 
+fn site(after_scheme: str) -> str {
+    for i in 0..after_scheme.len() {
+        let c = after_scheme.byte(i)
+        if c == '/' || c == '?' || c == '#' { return after_scheme[..i].clone() }
+    }
+    after_scheme.clone()
+}
+
 pub fn custom(address: str) -> Engine {
-    let rest = address[(address.find("://") ?? 0) + 3..]
-    let end = rest.find("/") ?? rest.len()
-    let name = rest[..std.num.min(end, rest.find("?") ?? rest.len())]
+    let rest = address[(address.find("://") ?? 0) + 3..].clone()
+    let name = site(rest)
     Engine { name: if name.starts_with("www.") { name[4..].clone() } else { name.clone() }, template: address.clone() }
 }
 

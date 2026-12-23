@@ -75,3 +75,10 @@ test "the way other programs mark the query is understood" {
     assert bloodcast.web.tidy("  https://example.com/?q=%s ") == "https://example.com/?q={query}"
     assert bloodcast.web.tidy("https://example.com/%s?q={query}") == "https://example.com/%s?q={query}"
 }
+
+test "an engine of your own is named after its site, wherever the rest of the address begins" {
+    for address in ["https://www.example.com/?q={query}", "https://example.com?q={query}", "https://example.com#q={query}", "https://example.com#/a?q={query}"] {
+        assert bloodcast.web.problem(address) == ""
+        assert bloodcast.web.custom(address).name == "example.com"
+    }
+}

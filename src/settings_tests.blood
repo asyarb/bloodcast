@@ -88,3 +88,17 @@ test "an engine nobody knows is the standard one" {
     assert own.name == "example.com"
     assert own.url("a b") == "https://www.example.com/?q=a%20b"
 }
+
+priv fn mode_when_saved(dir: str) -> u16 needs { std.sys.Fs } fails { std.sys.IoError } {
+    bloodcast.settings.save(bloodcast.settings.Settings {}, dir)?
+    std.sys.Fs.stat(std.path.join(dir, "settings.json"))?.mode & 511
+}
+
+test "on a real disk, only the user can read the settings" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("bloodcast")?
+        let got = try mode_when_saved(t.path())
+        std.r#test.TempDir.close(move t)?
+        assert got? == 384
+    }
+}
