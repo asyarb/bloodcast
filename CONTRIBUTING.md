@@ -120,8 +120,8 @@ keychain, and a login for Apple's notary service, saved once under a name you ch
 xcrun notarytool store-credentials PROFILE
 ```
 
-1. **Raise the version** in both `package.blood` (`version`) and `settings_view.blood` (`VERSION`). The build stops if they
-   differ. Use three numbers, such as `0.2.0`.
+1. **Raise the version** in both `package.blood` (`version`) and `src/settings_view.blood` (`VERSION`). The build stops if
+   they differ. Use three numbers, such as `0.2.0`.
 2. **If Blood or its packages changed,** compare Blood's `THIRD-PARTY-NOTICES.md` with
    [`THIRD-PARTY-NOTICES.txt`](THIRD-PARTY-NOTICES.txt), which must cover everything built into the app.
 3. **Merge to `main`**, then check out that commit with nothing uncommitted.
