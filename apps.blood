@@ -2,13 +2,15 @@
 namespace bloodcast.apps
 
 const FINDER: str = "/System/Library/CoreServices/Finder.app"
+/// Where macOS keeps apps it does not show in Applications, such as Keychain Access and Archive Utility.
+const SYSTEM_TOOLS: str = "/System/Library/CoreServices/Applications"
 
 /// How many folders deep below a root to look, for example `Applications/Vendor/Suite`.
 const MAX_DEPTH: u64 = 4
 
 /// The folders that hold apps, subfolders included.
 pub fn roots(home: str) -> Vec<str> {
-    ["/Applications", "/System/Applications", std.path.join(home, "Applications")]
+    ["/Applications", "/System/Applications", SYSTEM_TOOLS, std.path.join(home, "Applications")]
 }
 
 /// Every app under `roots` plus Finder, named after its file and in no useful order; see `sort`. Folders
