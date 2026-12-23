@@ -296,6 +296,7 @@ publishing are not part of the script.
 - **Quits when macOS asks.** `ui` answers "not now", which would hold up a logout.
 - **Keeps a second copy from running**, with a lock on `running.lock` in the data folder that ends with the program, and a signal
   to the first copy.
+- **Adds the menu bar icon** and its menu. Its items report to the main loop like everything else.
 - **Starts at login** with `SMAppService`, chooses folders, and opens pages of System Settings.
 - **Watches the clipboard:** the change counter, the permission state, and one call that checks the markers of every item
   before it reads any text.

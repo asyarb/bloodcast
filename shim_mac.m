@@ -17,7 +17,7 @@
 @end
 
 // What the shim has to tell the main loop goes through a pipe, one byte each: 'q' to quit, 'o' if the app was opened
-// again, 's' if the shortcuts of macOS may have changed, 'k' for a recorded key, 'f' for a chosen folder.
+// again, 'p' to open the panel, 's' if the shortcuts of macOS may have changed, 'k' for a recorded key, 'f' for a chosen folder.
 static int reports = -1;
 static void report(char what) { if (reports >= 0) (void)write(reports, &what, 1); }
 
@@ -50,6 +50,8 @@ static void put_shortcut(uint8_t *to, uint16_t key, uint32_t mods) {
     (void)event, (void)reply;
     report('o');
 }
+- (void)openPanel:(id)sender { (void)sender, report('p'); }
+- (void)openSettings:(id)sender { (void)sender, report('o'); }
 - (void)appWentBack:(NSNotification *)note {
     NSRunningApplication *app = note.userInfo[NSWorkspaceApplicationKey];
     if ([app.bundleIdentifier isEqualToString:@"com.apple.systempreferences"]) report('s');
@@ -128,7 +130,44 @@ int32_t bloodcast_be_the_only_copy(const uint8_t *dir, uint64_t dir_len) {
     }
 }
 
-// Starts writing to `fd` what the main loop has to know. Call once a window is open, because `ui` sets up the menu then.
+// The menu bar icon: `assets/icon/menubar/BloodcastTemplate.svg`, drawn here so that a bare program has it too.
+static NSImage *menu_bar_glyph(void) {
+    NSImage *glyph = [NSImage imageWithSize:NSMakeSize(18, 18) flipped:YES drawingHandler:^BOOL(NSRect bounds) {
+        (void)bounds;
+        NSBezierPath *bar = [NSBezierPath bezierPathWithRoundedRect:NSMakeRect(1, 2, 16, 7) xRadius:3.5 yRadius:3.5];
+        [bar appendBezierPathWithRoundedRect:NSMakeRect(4, 3.5, 2, 4) xRadius:1 yRadius:1];
+        bar.windingRule = NSWindingRuleEvenOdd;  // The caret is a hole.
+        [bar fill];
+        NSBezierPath *drop = [NSBezierPath bezierPath];
+        [drop moveToPoint:NSMakePoint(12, 10)];
+        [drop curveToPoint:NSMakePoint(12.7, 10.58) controlPoint1:NSMakePoint(12.3, 10) controlPoint2:NSMakePoint(12.5, 10.25)];
+        [drop curveToPoint:NSMakePoint(14, 13.9) controlPoint1:NSMakePoint(13.35, 11.65) controlPoint2:NSMakePoint(14, 12.7)];
+        [drop appendBezierPathWithArcWithCenter:NSMakePoint(12, 13.9) radius:2 startAngle:0 endAngle:180];
+        [drop curveToPoint:NSMakePoint(11.3, 10.58) controlPoint1:NSMakePoint(10, 12.7) controlPoint2:NSMakePoint(10.65, 11.65)];
+        [drop curveToPoint:NSMakePoint(12, 10) controlPoint1:NSMakePoint(11.5, 10.25) controlPoint2:NSMakePoint(11.7, 10)];
+        [drop fill];
+        return YES;
+    }];
+    glyph.template = YES;  // macOS picks the colour.
+    glyph.accessibilityDescription = @"Bloodcast";
+    return glyph;
+}
+
+static NSStatusItem *menuBarItem;
+
+static void add_menu_bar_item(void) {
+    NSMenu *menu = [NSMenu new];
+    [menu addItemWithTitle:@"Open Bloodcast" action:@selector(openPanel:) keyEquivalent:@""];
+    [menu addItemWithTitle:@"Settings…" action:@selector(openSettings:) keyEquivalent:@","];
+    [menu addItem:NSMenuItem.separatorItem];
+    [menu addItemWithTitle:@"Quit Bloodcast" action:@selector(terminate:) keyEquivalent:@"q"];
+    for (NSMenuItem *item in menu.itemArray) item.target = NSApp;
+    menuBarItem = [NSStatusBar.systemStatusBar statusItemWithLength:NSSquareStatusItemLength];
+    menuBarItem.button.image = menu_bar_glyph();
+    menuBarItem.menu = menu;
+}
+
+// Adds the menu bar icon, and starts writing to `fd` what the main loop has to know. Call once a window is open, because `ui` sets up the menu then.
 void bloodcast_report_to(int32_t fd) {
     @autoreleasepool {
         reports = fd;
@@ -146,6 +185,7 @@ void bloodcast_report_to(int32_t fd) {
         again = dispatch_source_create(DISPATCH_SOURCE_TYPE_SIGNAL, SIGUSR1, 0, dispatch_get_main_queue());
         dispatch_source_set_event_handler(again, ^{ report('o'); });
         dispatch_resume(again);
+        add_menu_bar_item();
     }
 }
 

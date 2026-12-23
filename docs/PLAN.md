@@ -251,8 +251,8 @@ opened or copied, the panel comes back and says so.
 
 ### Settings and shortcuts
 
-Typing `settings`, Cmd+comma, and opening the app again all open the settings window. Every change applies at once.
-Without a menu bar icon, typing `quit` is how to quit, besides Cmd+Q and a button in the window.
+Typing `settings`, Cmd+comma, the menu bar icon, and opening the app again all open the settings window. Every change
+applies at once. The menu bar icon also opens the panel and quits. Typing `quit`, Cmd+Q and a button in the window quit too.
 
 - **Cmd+Space:** Bloodcast reads which shortcuts macOS uses itself, and never changes them. While Cmd+Space is one of them,
   Option+Space works instead, and the window shows how to free it. Bloodcast looks again when it starts, when its settings
