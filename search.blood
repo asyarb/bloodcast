@@ -7,13 +7,27 @@ const MAX_RESULTS: u64 = 100
 @derive(Copy)
 priv struct Hit { score: bloodcast.rank.Score, index: u64 }
 
-/// The items matching `query`, best first. Equal scores keep the order of `apps`. An empty query matches
-/// nothing.
-pub fn run(mut m: fuzzy.Matcher, query: str, apps: [bloodcast.model.Item]) -> Vec<bloodcast.model.Item> {
+/// How many most-used items to show: as many as fit without scrolling.
+pub const MAX_USED: u64 = 8
+
+/// The items to show for `query` at the time `now`, best first. Equal scores keep the order of `apps`, and
+/// only items in `apps` are ever returned. An empty query gives the most-used items.
+pub fn run(
+    mut m: fuzzy.Matcher,
+    query: str,
+    apps: [bloodcast.model.Item],
+    history: bloodcast.history.History,
+    now: u64,
+) -> Vec<bloodcast.model.Item> {
     let wanted = query.trim()
+    if wanted.is_empty() { return most_used(apps, history, now) }
+    let term = bloodcast.history.normalise(query)
     let hits: Vec<Hit> = []
     for index in 0..apps.len() {
-        if bloodcast.rank.score(mut m, wanted, apps[index].name) is .Some(score) { hits.push(Hit { score, index }) }
+        if bloodcast.rank.match_name(mut m, wanted, apps[index].name) is .Some(found) {
+            let known = history.standing(term, apps[index].path, now)
+            hits.push(Hit { score: bloodcast.rank.score(found, known), index })
+        }
     }
     hits.sort_by { a, b =>
         let by_score = b.score.cmp(a.score)
@@ -21,4 +35,15 @@ pub fn run(mut m: fuzzy.Matcher, query: str, apps: [bloodcast.model.Item]) -> Ve
     }
     if hits.len() > MAX_RESULTS { hits.truncate(MAX_RESULTS) }
     [apps[h.index].clone() for h in hits]
+}
+
+priv fn most_used(apps: [bloodcast.model.Item], history: bloodcast.history.History, now: u64) -> Vec<bloodcast.model.Item> {
+    let used: Vec<(u64, u64)> = []
+    for index in 0..apps.len() {
+        let habit = history.habit(apps[index].path, now)
+        if habit > 0 { used.push((habit, index)) }
+    }
+    used.sort_by { a, b => if a.0 == b.0 { a.1.cmp(b.1) } else { b.0.cmp(a.0) } }
+    if used.len() > MAX_USED { used.truncate(MAX_USED) }
+    [apps[u.1].clone() for u in used]
 }

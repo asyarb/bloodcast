@@ -21,7 +21,7 @@ history, window management, calculator, file-content search, and automatic updat
 |---|---|
 | File scope | Home folder, minus `~/Library`, hidden items, and dependency or build folders |
 | Emoji and symbols | Enter copies to the clipboard, so no Accessibility permission is needed |
-| Before typing | Show the most-used items. Until milestone 2 there is no usage history, so the panel is just the search field |
+| Before typing | Show up to eight most-used items. Before the first use, a line says that they will appear here |
 | Web search | Google by default, changeable in settings, opened in the default browser |
 | Clipboard history | Text and links; its own list, not mixed into the main results; Enter copies the item back |
 
@@ -35,7 +35,7 @@ work happens on background workers.
 shortcut -> show panel -> type -> search all sources -> rank -> draw
                                        ^                 ^
         app list, file index, emoji ---+                 +--- usage history
-        (kept current in the background)                      (updated on Enter)
+        (kept current in the background)                      (updated once the pick has worked)
 ```
 
 ### What Blood already provides
@@ -126,10 +126,26 @@ while you look for an app.
 Each result is scored on three things, strongest first:
 
 1. **Learned term.** Picking a result records the query against it. If you type `ff` and pick Firefox,
-   `ff` puts Firefox first from then on. The same pick gives a smaller boost to the shorter queries
-   leading up to it.
+   `ff` puts Firefox first from then on.
 2. **Text match.** Exact name, then prefix, then initials or word start, then fuzzy.
-3. **Habit.** How often and how recently you used it, with older uses fading out.
+3. **Leading up.** The same pick gives a smaller boost to the shorter queries leading up to it. It only
+   reorders equally good matches. If it counted as a learned term, picking Firefox Developer Edition with
+   `firefox dev` would stop `firefox` from finding Firefox.
+4. **Habit.** How often and how recently you used it, with older uses fading out.
+
+How close the letters are decides what is left, then the order of the list (by name, then path).
+
+How history counts:
+
+- **What counts as a pick:** opening an item, or revealing it in Finder with Cmd+Enter, since both mean it was
+  the one you wanted. Only once macOS reports that it worked: a failed launch teaches nothing. A pick from the
+  most-used list counts towards habit, and teaches no term.
+- **Terms** ignore case and extra spaces. Each new pick with a term leaves its older picks at 80%, so a well-used
+  term takes four picks in a row of something else to change, and one used once takes a single pick. Time alone
+  never weakens a term.
+- **Habit** halves every two weeks, so a single use is forgotten after about two months.
+- **Limits:** 1,000 items, 2,000 terms, 8 items per term. The least recently used go first, and terms that
+  were only led up to go before learned ones. Queries over 64 bytes teach no term.
 
 Kinds get a small starting bias: apps, then folders, files, emoji. Habit can overcome it. Typing `:`
 first limits results to emoji.
@@ -160,9 +176,14 @@ opened, the panel comes back and says why.
 
 ### Data and privacy
 
-Settings, usage history, clipboard history and the index live in `~/Library/Application Support/Bloodcast/`. Files are replaced
+Settings, usage history, clipboard history and the index live in `~/Library/Application Support/Bloodcast/`, or in the folder named by
+the `BLOODCAST_DATA` environment variable, for trying things out. Files are replaced
 atomically, and an unreadable file is set aside and rebuilt instead of crashing the app. Nothing leaves
 the Mac except a web search you choose to run.
+
+Usage history is `history.json`, readable only by your macOS user account. It holds the paths of items you
+picked and what you typed to find them. A damaged one is kept as `history.damaged.json`. It is saved after each
+pick, and quitting waits up to three seconds for a launch in progress, so the last pick is not lost.
 
 Clipboard history is stored unencrypted, readable only by your macOS user account. Other programs running
 as you could read it.
@@ -172,12 +193,12 @@ as you could read it.
 Measured on this M2. The two opening times were [measured differently](PLATFORM.md#milestone-1-measurements),
 so do not compare them.
 
-| Measure | Target | Milestone 0, empty panel | Milestone 1, 101 apps |
-|---|---|---|---|
-| Shortcut to visible panel | under 50 ms | median 12 ms, worst 43 ms | median 8 ms, worst 46 ms |
-| Keystroke to ranked results, all sources | under 8 ms | not measured | median 0.3 ms, worst 8.7 ms |
-| CPU while hidden | about 0%, including the clipboard check | 0.03%, no clipboard check yet | 0.01%, no clipboard check yet |
-| Memory with the full index | under 150 MB | 26 MB before any index | 25 MB fresh, 37 MB after use, no file index yet |
+| Measure | Target | Milestone 0, empty panel | Milestone 1, 101 apps | Milestone 2, full history |
+|---|---|---|---|---|
+| Shortcut to visible panel | under 50 ms | median 12 ms, worst 43 ms | median 8 ms, worst 46 ms | median 16 to 21 ms, first after launch 45 to 57 ms; [milestone 1 now measures the same](PLATFORM.md#milestone-2-measurements) |
+| Keystroke to ranked results, all sources | under 8 ms | not measured | median 0.3 ms, worst 8.7 ms | median 0.3 ms, worst 8.3 ms |
+| CPU while hidden | about 0%, including the clipboard check | 0.03%, no clipboard check yet | 0.01%, no clipboard check yet | 0.01%, no clipboard check yet |
+| Memory with the full index | under 150 MB | 26 MB before any index | 25 MB fresh, 37 MB after use, no file index yet | 27 MB fresh; 44 MB fresh and 56 MB after use with a full history; no file index yet |
 
 ## Milestones
 
@@ -203,6 +224,9 @@ of them, and [some checks need a person](PLATFORM.md#still-to-check-by-hand).
 
 **2. Learning.** Ranking, history, learned terms, most-used list.
 Done when the ranking rules above pass as tests and `ff` survives a restart.
+
+Status: built. Every rule passes as a test, and `ff` was taught and kept through a restart in the running app,
+with [input sent from inside a test build](PLATFORM.md#milestone-2-measurements).
 
 **3. Files and folders.** Scan, saved index, live updates, exclusions, open and reveal.
 Done when a new file is findable within a couple of seconds and the 8 ms target holds on the real index.

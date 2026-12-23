@@ -1,0 +1,161 @@
+namespace bloodcast.history.tests
+
+const DAY: u64 = 86400
+const DIR: str = "/home/me/Library/Application Support/Bloodcast"
+
+priv fn pick(query: str, id: str, at: u64) -> bloodcast.history.Pick {
+    bloodcast.history.Pick { query: query.clone(), id: id.clone(), at }
+}
+
+priv fn sample() -> bloodcast.history.History {
+    let h = bloodcast.history.History {}
+    h.record(pick("ff", "/Applications/Firefox \"日本\".app", 1000))
+    h.record(pick("ff", "/Applications/Other.app", 2000))
+    h.record(pick("", "/Applications/Firefox \"日本\".app", 3000))
+    h
+}
+
+test "queries are remembered without case or extra spaces" {
+    assert bloodcast.history.normalise("  Visual   STUDIO ") == "visual studio"
+    assert bloodcast.history.normalise("ÉLAN") == "élan"
+    assert bloodcast.history.normalise(" \t ") == ""
+}
+
+test "a use counts for half after two weeks, and a single one is gone after three months" {
+    let h = bloodcast.history.History {}
+    h.record(pick("", "a", 0))
+    assert h.habit("a", 0) == 1000
+    assert h.habit("a", 14 * DAY) == 500
+    assert h.habit("a", 90 * DAY) == 0
+    h.record(pick("", "a", 14 * DAY))
+    assert h.habit("a", 14 * DAY) == 1500
+    assert h.habit("unknown", 0) == 0
+}
+
+test "a clock set back neither traps nor makes old uses grow" {
+    let h = bloodcast.history.History {}
+    h.record(pick("a", "a", 100 * DAY))
+    assert h.habit("a", 0) == 1000
+    h.record(pick("a", "a", 0))
+    assert h.habit("a", 0) == 2000
+}
+
+test "a pick is linked to its query, and more weakly to the ones leading up to it" {
+    let h = bloodcast.history.History {}
+    h.record(pick("Vis é", "code", 0))
+    assert h.standing("vis é", "code", 0) == bloodcast.history.Standing { picks: 1000, leads: 0, habit: 1000 }
+    for lead in ["v", "vi", "vis"] {
+        assert h.standing(lead, "code", 0) == bloodcast.history.Standing { picks: 0, leads: 1000, habit: 1000 }
+    }
+    assert h.terms.len() == 4
+}
+
+test "a pick with nothing typed, or with a pasted text, teaches no term" {
+    let h = bloodcast.history.History {}
+    h.record(pick("  ", "a", 0))
+    h.record(pick(std.text.join(["x" for _ in 0..65], ""), "a", 0))
+    assert h.terms.is_empty()
+    assert h.habit("a", 0) == 2000
+}
+
+test "a long query adds a limited number of terms" {
+    let h = bloodcast.history.History {}
+    h.record(pick(std.text.join(["x" for _ in 0..60], ""), "a", 0))
+    assert h.terms.len() == bloodcast.history.MAX_LEAD + 1
+}
+
+test "one term remembers a limited number of items, always including the newest" {
+    let h = bloodcast.history.History {}
+    for i in 0..30 { h.record(pick("q", "item $i", i)) }
+    assert h.terms.get("q")?.links.len() == bloodcast.history.MAX_LINKS
+    assert h.standing("q", "item 29", 30).picks == 1000
+    assert h.standing("q", "item 0", 30).picks == 0
+}
+
+test "the history stops growing, and drops what was used longest ago" {
+    let h = bloodcast.history.History {}
+    for i in 0..bloodcast.history.MAX_TERMS + 200 { h.record(pick("${1000 + i}", "item $i", i)) }
+    assert h.uses.len() == bloodcast.history.MAX_USES
+    assert h.terms.len() == bloodcast.history.MAX_TERMS
+    let last = bloodcast.history.MAX_TERMS + 199
+    assert h.standing("${1000 + last}", "item $last", last).picks == 1000
+    assert h.standing("1010", "item 10", last).picks == 0
+    assert h.uses.contains("item $last")
+    assert !h.uses.contains("item 10")
+}
+
+test "terms that were only led up to are dropped before taught ones" {
+    let h = bloodcast.history.History {}
+    h.record(pick("z", "kept", 0))
+    h.record(pick("yy", "a", 1))
+    for i in 0..bloodcast.history.MAX_TERMS - 2 { h.record(pick("${1000 + i}", "b", 2)) }
+    assert h.standing("z", "kept", 3).picks == 1000
+    assert h.standing("y", "a", 3).leads == 0
+}
+
+test "what is saved is what is loaded" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null } {
+        assert bloodcast.history.load(DIR) == bloodcast.history.History {}
+        bloodcast.history.save(sample(), DIR)?
+        assert bloodcast.history.load(DIR) == sample()
+        assert std.sys.Fs.list(DIR)?.len() == 1
+    }
+}
+
+test "a missing file is not reported as damage" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null } {
+        let _ = bloodcast.history.load(DIR)
+        assert !std.sys.Fs.exists(DIR)?
+    }
+}
+
+test "a damaged file is set aside and history starts empty" {
+    let good = bloodcast.history.encode(sample())
+    let bad = [
+        ""
+        "not json"
+        "{}"
+        good[..good.len() / 2].clone()
+        good.replace("\"version\":1", "\"version\":2")
+        "{\"version\":1,\"uses\":{\"a\":{\"weight\":-1,\"at\":0}},\"terms\":{}}"
+        "{\"version\":1,\"uses\":{\"a\":{\"weight\":1e300,\"at\":0}},\"terms\":{}}"
+        "\u{0}\u{1}"
+    ]
+    for text in bad {
+        provide { std.sys.MemFs, std.sys.Stdio.Null } {
+            std.sys.Fs.make_dir_all(DIR)?
+            std.sys.write_text("$DIR/history.json", text)?
+            assert bloodcast.history.load(DIR) == bloodcast.history.History {}
+            assert !std.sys.Fs.exists("$DIR/history.json")?
+            assert std.sys.Fs.read_text("$DIR/history.damaged.json")? == text
+            // Learning goes on.
+            bloodcast.history.save(sample(), DIR)?
+            assert bloodcast.history.load(DIR) == sample()
+        }
+    }
+}
+
+/// The permissions of the folder and of the file, and how many files there are, after saving twice.
+priv fn save_twice(dir: str) -> (u16, u16, u64) needs { std.sys.Fs } fails { std.sys.IoError } {
+    bloodcast.history.save(sample(), dir)?
+    bloodcast.history.save(sample(), dir)?
+    let folder = std.sys.Fs.stat(dir)?.mode & 511
+    let file = std.sys.Fs.stat(std.path.join(dir, "history.json"))?.mode & 511
+    (folder, file, std.sys.Fs.list(dir)?.len())
+}
+
+test "on a real disk, only the user can read the file, also after it is replaced" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("bloodcast")?
+        let got = try save_twice(std.path.join(t.path(), "new/data"))
+        std.r#test.TempDir.close(move t)?
+        // 0700, 0600, and no temporary file left behind.
+        assert got? == (448, 384, 1)
+    }
+}
+
+test "the data folder can be chosen, for tests and trials" {
+    assert bloodcast.history.data_dir(.None, "/home/me") == DIR
+    assert bloodcast.history.data_dir(.Some(""), "/home/me") == DIR
+    assert bloodcast.history.data_dir(.Some("/tmp/x"), "/home/me") == "/tmp/x"
+}

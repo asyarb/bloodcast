@@ -173,3 +173,67 @@ test "the panel is centred on the chosen display and its tallest form fits" {
     assert s.origin().y > 200.0
     assert s.origin().y + s.height() < 1000.0
 }
+
+priv fn picked(query: str, name: str) -> bloodcast.history.Pick {
+    bloodcast.history.Pick { query: query.clone(), id: app(name).path, at: 0 }
+}
+
+test "with nothing typed, the most-used apps are listed and can be opened" {
+    let s = bloodcast.model.State {}
+    s.set_apps([app("Alpha"), app("Anvil")])
+    s.set_history(bloodcast.history.History {})
+    s.learn(picked("an", "Anvil"))
+    s.update(.Toggle)
+    s.place(0.0, 0.0, 1000.0, 800.0)
+    assert s.results == [app("Anvil")]
+    assert s.placeholder() == ""
+    s.update(.Act { action: .Open })
+    assert s.requests[0].item == app("Anvil")
+    assert s.requests[0].query == ""
+}
+
+test "without any history the panel says what will be there, but not before it knows" {
+    let s = opened(["Alpha"])
+    assert s.placeholder() == ""
+    s.set_history(bloodcast.history.History {})
+    assert s.placeholder() == "Apps you use will appear here"
+    s.update(.Edit { text: "al" })
+    assert s.placeholder() == ""
+}
+
+test "a request carries what was typed" {
+    let s = opened(["Alpha"])
+    s.update(.Edit { text: " AL" })
+    s.update(.Act { action: .Reveal })
+    assert s.requests[0].query == " AL"
+}
+
+test "a pick counts at the next search, and does not move an open list" {
+    let s = opened(["Alpha", "Anvil"])
+    s.update(.Edit { text: "a" })
+    assert s.results == [app("Alpha"), app("Anvil")]
+    s.learn(picked("a", "Anvil"))
+    assert s.results == [app("Alpha"), app("Anvil")]
+    s.update(.Edit { text: "" })
+    s.update(.Edit { text: "a" })
+    assert s.results == [app("Anvil"), app("Alpha")]
+}
+
+test "acting teaches nothing by itself, because the action may fail" {
+    let s = opened(["Alpha"])
+    s.update(.Edit { text: "al" })
+    s.update(.Act { action: .Open })
+    s.report("Could not open Alpha.")
+    assert s.history == bloodcast.history.History {}
+}
+
+test "the list is judged at the time the panel opens" {
+    let s = opened(["Alpha"])
+    s.set_history(bloodcast.history.History {})
+    s.learn(picked("", "Alpha"))
+    s.update(.Toggle)
+    s.update(.Toggle)
+    s.now = 365 * 86400
+    s.place(0.0, 0.0, 1000.0, 800.0)
+    assert s.results.is_empty()
+}

@@ -30,6 +30,7 @@ pub fn query_field() -> ui.Id { ui.key("panel").child("search").child("query") }
 
 /// Applies `msg`, and keeps the keyboard in the text field.
 pub fn update(mut s: bloodcast.model.State, move msg: bloodcast.model.Msg, mut cmds: ui.Cmds<bloodcast.model.Msg>) {
+    if msg is .Quit { cmds.quit() }
     let refocus = msg is .Press { .. } || msg is .KeepTyping
     s.update(move msg)
     if refocus || s.phase is .Opening { cmds.focus(query_field()) }
