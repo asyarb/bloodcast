@@ -6,6 +6,13 @@
 
 A small, fast launcher for your Mac.
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/apps-dark.png">
+    <img src="assets/screenshots/apps-light.png" alt="Typing ph in Bloodcast lists Phone, Photo Booth, Photos and other apps, then a Google search" width="640">
+  </picture>
+</p>
+
 ## What it does
 
 - **Opens apps**, and the files and folders in your home folder.
@@ -13,6 +20,13 @@ A small, fast launcher for your Mac.
 - **Finds emoji and symbols**, and copies the one you choose.
 - **Searches the web** with Google, DuckDuckGo, Kagi or an engine you add, in your default browser.
 - **Remembers text and links you copy**, if you turn that on.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/files-dark.png">
+    <img src="assets/screenshots/files-light.png" alt="Typing garden lists a folder, files from Desktop, Documents, Downloads and Pictures, and two emoji" width="640">
+  </picture>
+</p>
 
 ## Install
 
@@ -40,6 +54,13 @@ refuse, everything else still works.
 
 - **Emoji and symbols:** start with `:`, as in `:rocket` or `:arrow`. Press Enter to copy, then paste where you want it.
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/emoji-dark.png">
+    <img src="assets/screenshots/emoji-light.png" alt="Typing :rocket lists the rocket and astronaut emoji" width="640">
+  </picture>
+</p>
+
 ### Clipboard history
 
 It is off until you turn on "Keep what I copy" in the settings. From then on:
@@ -50,6 +71,13 @@ It is off until you turn on "Keep what I copy" in the settings. From then on:
 - Cmd+Backspace deletes an item. Cmd+Shift+Backspace offers to delete everything or turn the history off.
 
 It keeps the last 500 items for up to 30 days. Pictures, files and texts over 100 KB are left out.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/clipboard-dark.png">
+    <img src="assets/screenshots/clipboard-light.png" alt="The clipboard history lists copied texts and links, newest first, with how long ago each was copied" width="640">
+  </picture>
+</p>
 
 ## Privacy
 
