@@ -21,7 +21,7 @@ history, window management, calculator, file-content search, and automatic updat
 |---|---|
 | File scope | Home folder, minus `~/Library`, hidden items, and dependency or build folders |
 | Emoji and symbols | Enter copies to the clipboard, so no Accessibility permission is needed |
-| Before typing | Show the most-used items |
+| Before typing | Show the most-used items. Until milestone 2 there is no usage history, so the panel is just the search field |
 | Web search | Google by default, changeable in settings, opened in the default browser |
 | Clipboard history | Text and links; its own list, not mixed into the main results; Enter copies the item back |
 
@@ -40,8 +40,8 @@ shortcut -> show panel -> type -> search all sources -> rank -> draw
 
 ### What Blood already provides
 
-The panel, the shortcut and background wake-ups were run in milestone 0; results are in
-[PLATFORM.md](PLATFORM.md). The rest was checked against the Blood 0.0.19 signatures and source only:
+The panel, the shortcut and background wake-ups were run in milestone 0, and app icons, glass, `fuzzy` and
+`watch` in milestone 1; results are in [PLATFORM.md](PLATFORM.md). The rest was checked against the Blood 0.0.19 signatures and source only:
 
 | Need | Provided by |
 |---|---|
@@ -61,6 +61,8 @@ One small Objective-C shim, `shim_mac.m`, covers what Blood does not offer:
 
 - **Dock icon:** `ui` shows one briefly at every launch. The shim stops it from ever appearing.
 - **Panel animation:** macOS fades the panel out over about 280 ms. The shim turns that off.
+- **Appearance:** Blood cannot say whether macOS is light or dark. The shim is asked at each opening.
+- **App names:** Finder's name can differ from the file name, for example "Find My" for `FindMy.app`.
 - **Clipboard history** (milestone 5): Blood can read and write clipboard text, but cannot report the change
   counter, the privacy markers or the permission state.
 
@@ -89,7 +91,8 @@ Search, ranking, usage history, clipboard rules and URL building do no I/O, so t
 ### Sources
 
 - **Apps:** `/Applications`, `/System/Applications`, `~/Applications` and Finder, refreshed when those
-  folders change.
+  folders change and each time the panel opens. Subfolders are searched four levels deep. Hidden items,
+  helper apps inside other apps, and links to folders are left out. An app reached twice is listed once.
 - **Files and folders:** an in-memory index of about 180,000 entries on this Mac. It is saved to disk so
   search works immediately after launch, then checked against the disk in the background. File results
   start at two characters.
@@ -145,14 +148,15 @@ Rules the tests must hold:
 |---|---|
 | Cmd+Space | Show or hide |
 | Up / Down | Move the selection |
-| Enter | Open, copy or search |
+| Enter, or a click | Open, copy or search |
 | Cmd+Enter | Reveal in Finder (files, folders, apps) |
 | Esc | Clear the text, then hide |
 | Cmd+Shift+V | Open clipboard history |
 | Cmd+Backspace | Delete the selected clipboard item |
 | Cmd+, | Settings |
 
-Clicking elsewhere hides the panel. The query is cleared each time it opens.
+Clicking elsewhere hides the panel. The query is cleared each time it opens. If something cannot be
+opened, the panel comes back and says why.
 
 ### Data and privacy
 
@@ -165,14 +169,15 @@ as you could read it.
 
 ## Speed targets
 
-Measured in milestone 0 on this M2, with an empty panel and no index.
+Measured on this M2. The two opening times were [measured differently](PLATFORM.md#milestone-1-measurements),
+so do not compare them.
 
-| Measure | Target | Milestone 0 |
-|---|---|---|
-| Shortcut to visible panel | under 50 ms | median 12 ms, worst 43 ms |
-| Keystroke to ranked results, all sources | under 8 ms | not measured yet |
-| CPU while hidden | about 0%, including the clipboard check | 0.03%, no clipboard check yet |
-| Memory with the full index | under 150 MB | 26 MB before any index |
+| Measure | Target | Milestone 0, empty panel | Milestone 1, 101 apps |
+|---|---|---|---|
+| Shortcut to visible panel | under 50 ms | median 12 ms, worst 43 ms | median 8 ms, worst 46 ms |
+| Keystroke to ranked results, all sources | under 8 ms | not measured | median 0.3 ms, worst 8.7 ms |
+| CPU while hidden | about 0%, including the clipboard check | 0.03%, no clipboard check yet | 0.01%, no clipboard check yet |
+| Memory with the full index | under 150 MB | 26 MB before any index | 25 MB fresh, 37 MB after use, no file index yet |
 
 ## Milestones
 
@@ -192,6 +197,9 @@ Status: all seen working, with the shim, except that multiple displays are
 
 **1. App launcher.** App list, fuzzy search, icons, keyboard control, launch on Enter.
 Done when it can launch any installed app.
+
+Status: built. It lists every app Spotlight knows in these folders. A sample of apps was launched, not all
+of them, and [some checks need a person](PLATFORM.md#still-to-check-by-hand).
 
 **2. Learning.** Ranking, history, learned terms, most-used list.
 Done when the ranking rules above pass as tests and `ff` survives a restart.

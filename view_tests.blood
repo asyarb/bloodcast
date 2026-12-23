@@ -1,36 +1,124 @@
 /// Sends real input events through the drawn panel, without a window.
 namespace bloodcast.view.tests
 
+priv struct Panel { w: ui.Scene<bloodcast.model.Msg>, s: bloodcast.model.State }
+
 priv fn on(
     mut s: bloodcast.model.State,
     move msg: bloodcast.model.Msg,
     move cmds: ui.Cmds<bloodcast.model.Msg>,
 ) -> ui.Cmds<bloodcast.model.Msg> {
-    s.update(move msg)
-    if s.phase is .Opening { cmds.focus(bloodcast.view.query_field()) }
+    bloodcast.view.update(mut s, move msg, mut cmds)
     cmds
 }
 
-priv fn send(mut w: ui.Scene<bloodcast.model.Msg>, mut s: bloodcast.model.State, key: ui.KeyIn) {
-    w.input_with(mut s, ui.Input.Key { key }, bloodcast.view.draw, on)
+priv fn Panel.draw(mut p: Panel) {
     let shell = ui.FakeShell {}
-    let _ = w.step_with(s, mut shell, ui.OutlineText {}, bloodcast.view.draw)
+    let _ = p.w.step_with(p.s, mut shell, ui.OutlineText {}, bloodcast.view.draw)
 }
 
-test "the shortcut opens the panel, typing reaches the field, and Esc hides it" {
-    let w = ui.Scene.open<bloodcast.model.Msg>(16, bloodcast.model.PANEL_W, bloodcast.model.PANEL_H)
+priv fn Panel.send(mut p: Panel, input: ui.Input) {
+    p.w.input_with(mut p.s, input, bloodcast.view.draw, on)
+    p.draw()
+}
+
+priv fn Panel.key(mut p: Panel, key: ui.KeyIn) { p.send(ui.Input.Key { key }) }
+
+priv fn Panel.type_text(mut p: Panel, text: str) {
+    for ch in text.chars() { p.key(.Char { ch }) }
+}
+
+priv fn Panel.click(mut p: Panel, x: f32, y: f32) {
+    p.send(ui.Input.Move { x, y })
+    p.send(ui.Input.Down { x, y })
+    p.send(ui.Input.Up { x, y })
+}
+
+/// The panel after the shortcut is pressed, with these apps installed.
+priv fn opened(names: [str]) -> Panel {
     let s = bloodcast.model.State {}
-    let shell = ui.FakeShell {}
-    let _ = w.step_with(s, mut shell, ui.OutlineText {}, bloodcast.view.draw)
+    s.set_apps([bloodcast.model.tests.app(n) for n in names])
+    let p = Panel { w: ui.Scene.open<bloodcast.model.Msg>(64, bloodcast.model.PANEL_W, 480.0), s }
+    p.draw()
+    p.key(.Hotkey { id: bloodcast.view.TOGGLE_HOTKEY })
+    p.s.place(0.0, 0.0, 1000.0, 800.0)
+    p.draw()
+    p
+}
 
-    send(mut w, mut s, .Hotkey { id: bloodcast.view.TOGGLE_HOTKEY })
-    assert s.phase is .Opening
-    s.place(0.0, 0.0, 1000.0, 800.0)
+/// The middle of the row `n` places below the top of the list.
+priv fn row_y(n: u64) -> f32 {
+    bloodcast.model.FIELD_H + bloodcast.model.LIST_PAD + (n.to_f32() + 0.5) * bloodcast.model.ROW_H
+}
 
-    send(mut w, mut s, .Char { ch: 'h' })
-    send(mut w, mut s, .Char { ch: 'i' })
-    assert s.query == "hi"
+test "after the shortcut, typing searches and Esc clears, then hides" {
+    let p = opened(["Notes", "Safari"])
+    assert p.s.phase is .Open
+    p.type_text("no")
+    assert p.s.query == "no"
+    assert p.s.results.len() == 1
+    p.key(.Escape)
+    assert p.s.query == ""
+    assert p.s.phase is .Open
+    p.key(.Escape)
+    assert p.s.phase is .Hidden
+}
 
-    send(mut w, mut s, .Escape)
-    assert s.phase is .Hidden
+test "arrows move the selection and Enter opens it" {
+    let p = opened(["Alpha", "Anvil", "Atlas"])
+    p.type_text("a")
+    p.key(.Down)
+    p.key(.Down)
+    p.key(.Up)
+    p.key(.Enter)
+    assert p.s.phase is .Hidden
+    assert p.s.requests.len() == 1
+    assert p.s.requests[0].action is .Open
+    assert p.s.requests[0].item.name == "Anvil"
+}
+
+test "Cmd+Enter reveals the selection in Finder" {
+    let p = opened(["Alpha"])
+    p.type_text("al")
+    p.send(ui.Input.Key { key: .Enter, mods: ui.Mods { cmd: true } })
+    assert p.s.phase is .Hidden
+    assert p.s.requests[0].action is .Reveal
+}
+
+test "typing still works after Tab and after a click on an empty part of the panel" {
+    let p = opened(["Alpha"])
+    p.key(.Tab)
+    p.type_text("a")
+    p.click(3.0, 3.0)
+    p.type_text("l")
+    assert p.s.query == "al"
+}
+
+test "a click opens the row under it" {
+    let p = opened(["Alpha", "Anvil", "Atlas"])
+    p.type_text("a")
+    p.click(200.0, row_y(1))
+    assert p.s.requests.len() == 1
+    assert p.s.requests[0].item.name == "Anvil"
+}
+
+test "releasing the button away from the row does not open it" {
+    let p = opened(["Alpha", "Anvil"])
+    p.type_text("a")
+    p.send(ui.Input.Down { x: 200.0, y: row_y(1) })
+    p.send(ui.Input.Up { x: 200.0, y: row_y(0) })
+    assert p.s.requests.is_empty()
+    assert p.s.selected == 1
+    p.type_text("n")
+    assert p.s.query == "an"
+}
+
+test "the wheel scrolls the list, and a click then opens the row that is shown" {
+    let names: Vec<str> = ["App ${100 + i}" for i in 0..20]
+    let p = opened(names)
+    p.type_text("app")
+    p.send(ui.Input.Wheel { x: 200.0, y: row_y(2), dy: 3.0 * bloodcast.model.ROW_H })
+    assert p.s.scroll == 3.0 * bloodcast.model.ROW_H
+    p.click(200.0, row_y(0))
+    assert p.s.requests[0].item.name == "App 103"
 }

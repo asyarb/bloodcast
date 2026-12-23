@@ -1,0 +1,30 @@
+/// Carries out what the user picked.
+namespace bloodcast.actions
+
+/// Performs `action` on `item`, or returns a message saying what went wrong.
+pub fn perform(action: bloodcast.model.Action, item: bloodcast.model.Item) -> Option<str> needs { std.sys.Process } {
+    try {
+        let _ = std.sys.Process.run(command(action, item))?
+        .None
+    } catch {
+        std.sys.Nonzero { output } => .Some(explain(item.name, output.stderr))
+        std.sys.IoError { .. } => .Some(explain(item.name, ""))
+    }
+}
+
+/// The path is one argument and no shell is involved, so no name can be misread as a command. It is always
+/// absolute, so it cannot be taken for an option either.
+pub fn command(action: bloodcast.model.Action, item: bloodcast.model.Item) -> std.sys.Command {
+    let args: Vec<str> = match action {
+        .Open => [item.path.clone()]
+        .Reveal => ["-R", item.path.clone()]
+    }
+    std.sys.Command { args, ..std.sys.command("/usr/bin/open") }
+}
+
+/// `open` explains itself on its first line; the rest is internal detail.
+pub fn explain(name: str, stderr: str) -> str {
+    let lines = stderr.trim().lines()
+    let reason = if lines.len() > 0 { lines[0].clone() } else { "" }
+    if reason.is_empty() { "Could not open $name." } else { "Could not open $name. $reason" }
+}

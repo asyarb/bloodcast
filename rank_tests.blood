@@ -1,0 +1,47 @@
+namespace bloodcast.rank.tests
+
+priv fn tier(query: str, name: str) -> Option<bloodcast.rank.Tier> {
+    let m = fuzzy.Matcher.new(.Insensitive)
+    if bloodcast.rank.score(mut m, query, name) is .Some(s) { .Some(s.tier) } else { .None }
+}
+
+test "each kind of match lands in its tier" {
+    assert tier("Safari", "Safari") == .Some(.Exact)
+    assert tier("saf", "Safari") == .Some(.Prefix)
+    assert tier("code", "Visual Studio Code") == .Some(.WordStart)
+    assert tier("studio c", "Visual Studio Code") == .Some(.WordStart)
+    assert tier("vsc", "Visual Studio Code") == .Some(.WordStart)
+    assert tier("vs", "Visual Studio Code") == .Some(.WordStart)
+    assert tier("sfr", "Safari") == .Some(.Fuzzy)
+}
+
+test "initials must start at the first word and skip none" {
+    assert tier("sc", "Visual Studio Code") == .Some(.Fuzzy)
+    assert tier("vc", "Visual Studio Code") == .Some(.Fuzzy)
+}
+
+test "a capital after a small letter starts a word" {
+    assert tier("time", "FaceTime") == .Some(.WordStart)
+    assert tier("ft", "FaceTime") == .Some(.WordStart)
+    assert tier("dit", "TextEdit") == .Some(.Fuzzy)
+}
+
+test "case and accents outside ASCII are compared by letter" {
+    assert tier("SAFARI", "safari") == .Some(.Exact)
+    assert tier("é", "Élan") == .Some(.Prefix)
+    assert tier("日本", "日本語") == .Some(.Prefix)
+}
+
+test "letters that are missing or out of order do not match" {
+    assert tier("xyz", "Safari") is .None
+    assert tier("irafas", "Safari") is .None
+    assert tier("safaris", "Safari") is .None
+    assert tier("", "Safari") is .None
+    assert tier("a", "") is .None
+}
+
+test "the tier outweighs closeness" {
+    let weak = bloodcast.rank.Score { tier: .Fuzzy, closeness: 1000 }
+    let strong = bloodcast.rank.Score { tier: .WordStart, closeness: -1000 }
+    assert strong > weak
+}

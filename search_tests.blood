@@ -1,0 +1,34 @@
+namespace bloodcast.search.tests
+
+priv fn find(query: str, names: [str]) -> Vec<str> {
+    let apps = [bloodcast.model.Item { kind: .App, name: names[i].clone(), path: "/$i/${names[i]}.app", detail: "" } for i in 0..names.len()]
+    let m = fuzzy.Matcher.new(.Insensitive)
+    [r.path.clone() for r in bloodcast.search.run(mut m, query, apps)]
+}
+
+test "results run from exact, through prefix and word start, to fuzzy" {
+    let found = find("note", ["Nominate", "Sticky Notes", "Notes", "Note"])
+    assert found == ["/3/Note.app", "/2/Notes.app", "/1/Sticky Notes.app", "/0/Nominate.app"]
+}
+
+test "equal matches keep the order of the app list" {
+    assert find("siri", ["Siri", "Siri", "Siri"]) == ["/0/Siri.app", "/1/Siri.app", "/2/Siri.app"]
+}
+
+test "spaces around the query do not matter" {
+    assert find("  notes ", ["Notes"]) == ["/0/Notes.app"]
+}
+
+test "nothing typed finds nothing" {
+    assert find("", ["Notes"]).is_empty()
+    assert find("   ", ["Notes"]).is_empty()
+}
+
+test "a query that matches nothing finds nothing" {
+    assert find("zzz", ["Notes"]).is_empty()
+}
+
+test "the list is capped" {
+    let names = ["App $i" for i in 0..150]
+    assert find("app", names).len() == 100
+}

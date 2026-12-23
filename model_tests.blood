@@ -1,5 +1,20 @@
 namespace bloodcast.model.tests
 
+pub fn app(name: str) -> bloodcast.model.Item {
+    bloodcast.model.Item { kind: .App, name: name.clone(), path: "/Applications/$name.app", detail: "/Applications" }
+}
+
+/// An open panel with these apps installed.
+pub fn opened(names: [str]) -> bloodcast.model.State {
+    let s = bloodcast.model.State {}
+    s.set_apps([app(n) for n in names])
+    s.update(.Toggle)
+    s.place(0.0, 0.0, 1000.0, 800.0)
+    s
+}
+
+priv fn many(n: u64) -> Vec<str> { ["App ${100 + i}" for i in 0..n] }
+
 test "the shortcut opens, then hides" {
     let s = bloodcast.model.State {}
     s.update(.Toggle)
@@ -10,35 +25,151 @@ test "the shortcut opens, then hides" {
     assert s.phase is .Hidden
 }
 
-test "Esc and losing the keyboard both hide the panel" {
-    let s = bloodcast.model.State { phase: .Open }
+test "Esc clears the text first, then hides" {
+    let s = opened(["Notes"])
+    s.update(.Edit { text: "no" })
+    s.update(.Dismiss)
+    assert s.phase is .Open
+    assert s.query == ""
+    assert s.results.is_empty()
     s.update(.Dismiss)
     assert s.phase is .Hidden
-    s.phase = .Open
+}
+
+test "losing the keyboard, for example to a click elsewhere, hides the panel" {
+    let s = opened(["Notes"])
+    s.update(.Focus { focused: true })
+    assert s.phase is .Open
     s.update(.Focus { focused: false })
     assert s.phase is .Hidden
 }
 
-test "gaining the keyboard, or losing it before being shown, changes nothing" {
-    let s = bloodcast.model.State { phase: .Opening }
-    s.update(.Focus { focused: false })
-    assert s.phase is .Opening
-    s.phase = .Open
+test "a resize reported before the panel has the keyboard does not hide it" {
+    let s = opened(["Notes"])
     s.update(.Focus { focused: true })
+    s.update(.Edit { text: "no" })
+    s.update(.Toggle)
+    s.update(.Toggle)
+    s.place(0.0, 0.0, 1000.0, 800.0)
+    s.update(.Focus { focused: false })
     assert s.phase is .Open
 }
 
 test "opening clears the last query" {
-    let s = bloodcast.model.State {}
-    s.update(.Edit { text: "old" })
+    let s = opened(["Notes"])
+    s.update(.Edit { text: "no" })
+    s.update(.Toggle)
     s.update(.Toggle)
     assert s.query == ""
+    assert s.results.is_empty()
 }
 
-test "the panel is centred on the chosen display" {
+test "the selection stops at both ends, and an edit moves it back to the top" {
+    let s = opened(["Alpha", "Anvil"])
+    s.update(.Edit { text: "a" })
+    s.update(.Up)
+    assert s.selected == 0
+    s.update(.Down)
+    s.update(.Down)
+    assert s.selected == 1
+    s.update(.Edit { text: "al" })
+    assert s.selected == 0
+}
+
+test "arrows and Enter do nothing without results" {
+    let s = opened(["Alpha"])
+    s.update(.Up)
+    s.update(.Down)
+    s.update(.Act { action: .Open })
+    assert s.requests.is_empty()
+    assert s.phase is .Open
+}
+
+test "the list scrolls just enough to show the selection" {
+    let s = opened(many(20))
+    s.update(.Edit { text: "app" })
+    for _ in 0..7 { s.update(.Down) }
+    assert s.scroll == 0.0
+    s.update(.Down)
+    assert s.scroll == bloodcast.model.ROW_H
+    for _ in 0..8 { s.update(.Up) }
+    assert s.scroll == 0.0
+}
+
+test "the wheel cannot scroll past either end" {
+    let s = opened(many(20))
+    s.update(.Edit { text: "app" })
+    s.update(.Scroll { dy: -50.0 })
+    assert s.scroll == 0.0
+    s.update(.Scroll { dy: 100000.0 })
+    assert s.scroll == 12.0 * bloodcast.model.ROW_H
+}
+
+test "acting hides the panel and queues the selected app" {
+    let s = opened(["Alpha", "Anvil"])
+    s.update(.Edit { text: "a" })
+    s.update(.Down)
+    s.update(.Act { action: .Reveal })
+    assert s.phase is .Hidden
+    assert s.requests.len() == 1
+    assert s.requests[0].action is .Reveal
+    assert s.requests[0].item == app("Anvil")
+}
+
+test "a failure reopens a hidden panel, and the next edit clears the message" {
+    let s = opened(["Alpha"])
+    s.update(.Toggle)
+    s.report("Could not open Alpha.")
+    assert s.phase is .Opening
+    assert s.notice == "Could not open Alpha."
+    s.update(.Edit { text: "a" })
+    assert s.notice == ""
+}
+
+test "a failure does not disturb what is being typed" {
+    let s = opened(["Alpha"])
+    s.update(.Edit { text: "al" })
+    s.report("Could not open Beta.")
+    assert s.query == "al"
+    assert s.phase is .Open
+}
+
+test "a refresh keeps the selected app selected" {
+    let s = opened(["Alpha", "Anvil"])
+    s.update(.Edit { text: "a" })
+    s.update(.Down)
+    s.set_apps([app("Abacus"), app("Alpha"), app("Anvil")])
+    assert s.results[s.selected] == app("Anvil")
+    s.set_apps([app("Alpha")])
+    assert s.selected == 0
+}
+
+test "no matches and not loaded yet are told apart" {
     let s = bloodcast.model.State {}
+    s.update(.Edit { text: "zzz" })
+    assert s.placeholder() == "Finding your apps…"
+    s.set_apps([app("Alpha")])
+    assert s.placeholder() == "No matching apps"
+    s.update(.Edit { text: "alpha" })
+    assert s.placeholder() == ""
+}
+
+test "the panel grows downwards with its contents, up to a limit" {
+    let s = opened(many(20))
+    let top = s.origin().y + s.height()
+    let empty = s.height()
+    s.update(.Edit { text: "app 101" })
+    assert s.height() > empty
+    assert s.origin().y + s.height() == top
+    s.update(.Edit { text: "app" })
+    assert s.height() == empty + 8.0 * bloodcast.model.ROW_H + 2.0 * bloodcast.model.LIST_PAD
+}
+
+test "the panel is centred on the chosen display and its tallest form fits" {
+    let s = opened(many(20))
     s.place(-1000.0, 200.0, 1000.0, 800.0)
-    assert s.origin.x == -500.0 - bloodcast.model.PANEL_W / 2.0
-    assert s.origin.y > 200.0
-    assert s.origin.y + bloodcast.model.PANEL_H < 1000.0
+    s.update(.Edit { text: "app" })
+    assert s.origin().x == -500.0 - bloodcast.model.PANEL_W / 2.0
+    assert s.origin().y > 200.0
+    assert s.origin().y + s.height() < 1000.0
 }

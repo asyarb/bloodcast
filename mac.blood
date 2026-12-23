@@ -1,10 +1,21 @@
 /// Calls into `shim_mac.m`.
 namespace bloodcast.mac
 
+/// For the main thread only.
 pub extern service Shim {
     /// Keeps the app out of the Dock from the start. Call before opening a window; `1` on success.
     fn start_as_accessory() -> i32 = "bloodcast_start_as_accessory"
 
     /// Makes open windows show and hide without the system animation.
     fn stop_window_animations() = "bloodcast_stop_window_animations"
+
+    /// `1` if macOS is set to its dark appearance now.
+    fn is_dark() -> i32 = "bloodcast_is_dark"
+}
+
+/// Safe on any thread.
+pub shareable extern service Names {
+    /// Writes the name Finder shows for `path` into `out` as UTF-8 and returns its length, or `0` if it
+    /// does not fit.
+    fn display_name(path: [u8], mut out: [u8]) -> u64 = "bloodcast_display_name"
 }

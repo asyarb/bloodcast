@@ -28,3 +28,25 @@ void bloodcast_stop_window_animations(void) {
         for (NSWindow *window in NSApp.windows) window.animationBehavior = NSWindowAnimationBehaviorNone;
     }
 }
+
+int32_t bloodcast_is_dark(void) {
+    @autoreleasepool {
+        NSAppearanceName match = [NSApp.effectiveAppearance
+            bestMatchFromAppearancesWithNames:@[ NSAppearanceNameAqua, NSAppearanceNameDarkAqua ]];
+        return [match isEqualToString:NSAppearanceNameDarkAqua] ? 1 : 0;
+    }
+}
+
+// Finder's name for a file can differ from its file name: "FindMy.app" is "Find My". Composed, because
+// that is how people type accents.
+uint64_t bloodcast_display_name(const uint8_t *path, uint64_t path_len, uint8_t *out, uint64_t out_len) {
+    @autoreleasepool {
+        NSString *p = [[NSString alloc] initWithBytes:path length:path_len encoding:NSUTF8StringEncoding];
+        if (!p) return 0;
+        NSString *name = [NSFileManager.defaultManager displayNameAtPath:p].precomposedStringWithCanonicalMapping;
+        NSData *utf8 = [name dataUsingEncoding:NSUTF8StringEncoding];
+        if (utf8.length > out_len) return 0;
+        memcpy(out, utf8.bytes, utf8.length);
+        return utf8.length;
+    }
+}
