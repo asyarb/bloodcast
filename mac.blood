@@ -1,0 +1,10 @@
+/// Calls into `shim_mac.m`.
+namespace bloodcast.mac
+
+pub extern service Shim {
+    /// Keeps the app out of the Dock from the start. Call before opening a window; `1` on success.
+    fn start_as_accessory() -> i32 = "bloodcast_start_as_accessory"
+
+    /// Makes open windows show and hide without the system animation.
+    fn stop_window_animations() = "bloodcast_stop_window_animations"
+}

@@ -1,0 +1,44 @@
+namespace bloodcast.model.tests
+
+test "the shortcut opens, then hides" {
+    let s = bloodcast.model.State {}
+    s.update(.Toggle)
+    assert s.phase is .Opening
+    s.place(0.0, 0.0, 1000.0, 800.0)
+    assert s.phase is .Open
+    s.update(.Toggle)
+    assert s.phase is .Hidden
+}
+
+test "Esc and losing the keyboard both hide the panel" {
+    let s = bloodcast.model.State { phase: .Open }
+    s.update(.Dismiss)
+    assert s.phase is .Hidden
+    s.phase = .Open
+    s.update(.Focus { focused: false })
+    assert s.phase is .Hidden
+}
+
+test "gaining the keyboard, or losing it before being shown, changes nothing" {
+    let s = bloodcast.model.State { phase: .Opening }
+    s.update(.Focus { focused: false })
+    assert s.phase is .Opening
+    s.phase = .Open
+    s.update(.Focus { focused: true })
+    assert s.phase is .Open
+}
+
+test "opening clears the last query" {
+    let s = bloodcast.model.State {}
+    s.update(.Edit { text: "old" })
+    s.update(.Toggle)
+    assert s.query == ""
+}
+
+test "the panel is centred on the chosen display" {
+    let s = bloodcast.model.State {}
+    s.place(-1000.0, 200.0, 1000.0, 800.0)
+    assert s.origin.x == -500.0 - bloodcast.model.PANEL_W / 2.0
+    assert s.origin.y > 200.0
+    assert s.origin.y + bloodcast.model.PANEL_H < 1000.0
+}

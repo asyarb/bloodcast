@@ -1,0 +1,36 @@
+/// Sends real input events through the drawn panel, without a window.
+namespace bloodcast.view.tests
+
+priv fn on(
+    mut s: bloodcast.model.State,
+    move msg: bloodcast.model.Msg,
+    move cmds: ui.Cmds<bloodcast.model.Msg>,
+) -> ui.Cmds<bloodcast.model.Msg> {
+    s.update(move msg)
+    if s.phase is .Opening { cmds.focus(bloodcast.view.query_field()) }
+    cmds
+}
+
+priv fn send(mut w: ui.Scene<bloodcast.model.Msg>, mut s: bloodcast.model.State, key: ui.KeyIn) {
+    w.input_with(mut s, ui.Input.Key { key }, bloodcast.view.draw, on)
+    let shell = ui.FakeShell {}
+    let _ = w.step_with(s, mut shell, ui.OutlineText {}, bloodcast.view.draw)
+}
+
+test "the shortcut opens the panel, typing reaches the field, and Esc hides it" {
+    let w = ui.Scene.open<bloodcast.model.Msg>(16, bloodcast.model.PANEL_W, bloodcast.model.PANEL_H)
+    let s = bloodcast.model.State {}
+    let shell = ui.FakeShell {}
+    let _ = w.step_with(s, mut shell, ui.OutlineText {}, bloodcast.view.draw)
+
+    send(mut w, mut s, .Hotkey { id: bloodcast.view.TOGGLE_HOTKEY })
+    assert s.phase is .Opening
+    s.place(0.0, 0.0, 1000.0, 800.0)
+
+    send(mut w, mut s, .Char { ch: 'h' })
+    send(mut w, mut s, .Char { ch: 'i' })
+    assert s.query == "hi"
+
+    send(mut w, mut s, .Escape)
+    assert s.phase is .Hidden
+}

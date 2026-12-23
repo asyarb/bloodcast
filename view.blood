@@ -1,0 +1,17 @@
+/// Draws the panel.
+namespace bloodcast.view
+
+pub const TOGGLE_HOTKEY: u32 = 1
+
+pub fn query_field() -> ui.Id { ui.key("panel").child("query") }
+
+pub fn draw(s: bloodcast.model.State, mut v: ui.View<bloodcast.model.Msg>) {
+    let field = v.style(ui.Style { font: ui.Font { size_pt: 24.0 } })
+    let status = v.style(ui.Style { font: ui.Font { size_pt: 12.0 } })
+    v.key(.Hotkey { id: TOGGLE_HOTKEY }, ui.Mods {}, .Toggle)
+    v.key(.Escape, ui.Mods {}, .Dismiss)
+    v.col("panel", ui.Box { gap: 6.0, pad: ui.Insets.all(14.0) }) { mut v =>
+        v.field("query", "Search", s.query, ui.FieldSpec { h: .Fixed { pt: 44.0 }, style: field }) { move text => .Edit { text } }
+        v.text("status", s.status, status)
+    }
+}
