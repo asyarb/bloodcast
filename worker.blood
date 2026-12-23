@@ -9,6 +9,8 @@ pub enum Job {
     /// Reads the saved history, if a pick has not done so already.
     LoadHistory
     Perform { action: bloodcast.model.Action, item: bloodcast.model.Item, query: str }
+    /// Saves a pick that the main loop has carried out, and learned from, itself.
+    Save { pick: bloodcast.history.Pick }
 }
 
 pub enum Outcome {
@@ -26,7 +28,7 @@ pub enum Outcome {
 }
 
 /// The workers' own copy of the history, which is the one that gets saved. The main loop has another to rank
-/// with, kept the same by recording the same picks in the same order.
+/// with, kept the same by recording the same picks.
 pub struct Store { pub dir: str, pub history: Option<bloodcast.history.History> = .None }
 
 /// Installing an app changes many files; this gathers them into one rescan.
@@ -51,10 +53,19 @@ pub fn run(
             .Perform { action, item, query } => match bloodcast.actions.perform(action, item) {
                 .Some(message) => .Some(.Failed { message: message.clone() })
                 .None => {
-                    let pick = bloodcast.history.Pick { query: query.clone(), id: item.path.clone(), at: now() }
-                    store.with { mut s => remember(mut s, pick, results, wake) }
-                    .None
+                    // What was searched for is private, and a row that is always last has no use for a history.
+                    if item.kind is .Web {
+                        .None
+                    } else {
+                        let pick = bloodcast.history.Pick { query: query.clone(), id: item.path.clone(), at: now() }
+                        store.with { mut s => remember(mut s, pick, results, wake) }
+                        .Some(.Picked { pick })
+                    }
                 }
+            }
+            .Save { pick } => {
+                store.with { mut s => remember(mut s, pick, results, wake) }
+                .None
             }
         }
         if move outcome is .Some(o) {
@@ -73,8 +84,7 @@ priv fn ensure_loaded(mut s: Store, results: std.sync.Channel<Outcome>, wake: st
     s.history = .Some(history)
 }
 
-/// Saves the pick before telling the main loop, so one that has been seen to count is never lost. Runs under the
-/// store's lock, which keeps two picks from overwriting each other.
+/// Saves the pick. Runs under the store's lock, which keeps two picks from overwriting each other.
 priv fn remember(
     mut s: Store,
     pick: bloodcast.history.Pick,
@@ -89,7 +99,6 @@ priv fn remember(
         std.sys.IoError { path, .. } => std.sys.Stdio.eprintln("bloodcast: could not save history to $path")
     }
     s.history = .Some(h)
-    let _ = deliver(results, wake, .Picked { pick: pick.clone() })
 }
 
 /// Scans for apps now, and again whenever the app folders change. Sleeps in between and never returns

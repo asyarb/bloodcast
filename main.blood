@@ -85,7 +85,7 @@ fn run_ui(
     let r = ui.app.Runner.open<Win, bloodcast.model.Msg>()
     defer r.close()
     let _ = jobs.send(.LoadHistory)
-    let s = bloodcast.model.State { dark: bloodcast.mac.Shim.is_dark() == 1 }
+    let s = bloodcast.model.State { dark: bloodcast.mac.Shim.is_dark() == 1, emoji: bloodcast.emoji.Table.standard() }
     let started = false
     while r.next(mut s, { s, mut sh =>
         sh.window_with(.Panel, "Bloodcast", panel_spec(s))
@@ -97,6 +97,7 @@ fn run_ui(
             if !r.is_open(.Panel) { return 2 }
             if !claim_shortcut(mut r) { return 1 }
             bloodcast.mac.Shim.stop_window_animations()
+            bloodcast.mac.Shim.prepare_typing()
             set_glass(mut r, s.dark)
             started = true
         }
@@ -106,7 +107,7 @@ fn run_ui(
             collect(results, mut s)
             r.invalidate(.Panel)
         }
-        hand_over(jobs, mut s)
+        hand_over(jobs, mut r, mut s)
         if s.phase is .Opening {
             let dark = bloodcast.mac.Shim.is_dark() == 1
             if dark != s.dark {
@@ -119,13 +120,31 @@ fn run_ui(
             let _ = jobs.send(.ScanApps)
         }
     }
-    hand_over(jobs, mut s)
+    hand_over(jobs, mut r, mut s)
     0
 }
 
-/// Gives the workers what the user asked for.
-fn hand_over(jobs: std.sync.Channel<bloodcast.worker.Job>, mut s: bloodcast.model.State) {
+/// Does what the user asked for: copies here, because the clipboard belongs to the window's thread, and gives the rest
+/// to the workers. A copy is learned from here too. A result from a worker would come within milliseconds, and a panel
+/// drawn that soon after hiding takes a second to open again; see "Drawing while hidden" in docs/PLATFORM.md.
+fn hand_over(
+    jobs: std.sync.Channel<bloodcast.worker.Job>,
+    mut r: ui.app.Runner<Win, bloodcast.model.Msg>,
+    mut s: bloodcast.model.State,
+) needs { ui.WindowHost, std.sys.Clock } {
     for request in std.mem.replace(mut s.requests, []) {
+        if request.item.kind is .Emoji | .Symbol {
+            let copied = false
+            let _ = r.with_window(.Panel) { mut w => copied = w.clipboard_write(request.item.path) }
+            if copied {
+                let pick = bloodcast.history.Pick { query: request.query.clone(), id: request.item.path.clone(), at: bloodcast.worker.now() }
+                s.learn(pick)
+                let _ = jobs.send(.Save { pick })
+            } else {
+                s.report("Could not copy ${request.item.name}.")
+            }
+            continue
+        }
         let _ = jobs.send(.Perform { action: request.action, item: request.item.clone(), query: request.query.clone() })
     }
 }

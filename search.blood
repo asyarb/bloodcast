@@ -7,25 +7,33 @@ const MAX_RESULTS: u64 = 100
 /// How many most-used items to show: as many as fit without scrolling.
 pub const MAX_USED: u64 = 8
 
-/// Where a result comes from: a place in the app list, or a number in the file index.
+/// How many emoji an ordinary search shows at most, and the shortest query that brings up any. The prefix is there for
+/// more.
+priv const MAX_EMOJI: u64 = 3
+priv const MIN_EMOJI_QUERY: u64 = 3
+
+/// Where a result comes from: a place in the app list or the emoji table, or a number in the file index.
 @derive(Copy)
-priv enum Source { App { index: u64 }, File { id: u32 } }
+priv enum Source { App { index: u64 }, Emoji { index: u64 }, File { id: u32 } }
 
 @derive(Copy)
 priv struct Hit { score: bloodcast.rank.Score, from: Source }
 
 /// The items to show for `query` at the time `now`, best first. Equal scores keep the order of `apps`, then go by
-/// path. Only items in `apps` and `files` are ever returned. An empty query gives the most-used items.
+/// path. Only items in `apps`, `files` and `emoji` are ever returned. An empty query gives the most-used items, and one
+/// that starts with `:` only emoji and symbols.
 pub fn run(
     mut m: fuzzy.Matcher,
     query: str,
     apps: [bloodcast.model.Item],
     files: bloodcast.index.Index,
+    emoji: bloodcast.emoji.Table,
     history: bloodcast.history.History,
     now: u64,
 ) -> Vec<bloodcast.model.Item> {
     let wanted = query.trim()
     let term = bloodcast.history.normalise(query)
+    if bloodcast.emoji.wanted(term) is .Some(rest) { return only_emoji(rest, term, emoji, history, now) }
     let used = history.uses.keys_view()
     let hits: Vec<Hit> = []
     for index in 0..apps.len() {
@@ -51,6 +59,14 @@ pub fn run(
             }
         }
     }
+    if wanted.is_empty() {
+        for id in used {
+            if emoji.place(id) is .Some(index) { hits.push(Hit { score: bloodcast.rank.score(NOTHING_TYPED, history.standing(term, id, now), .App), from: .Emoji { index } }) }
+        }
+    } else if term.len() >= MIN_EMOJI_QUERY {
+        let found = emoji_hits(term, term, .WholeWords, emoji, history, now)
+        for i in 0..std.num.min(found.len(), MAX_EMOJI) { hits.push(found[i]) }
+    }
     if wanted.is_empty() { hits.retain { h => h.score.habit > 0 } }
     hits.sort_by { a, b =>
         let by_score = b.score.cmp(a.score)
@@ -62,6 +78,7 @@ pub fn run(
         if out.len() >= limit { break }
         match h.from {
             .App { index } => out.push(apps[index].clone())
+            .Emoji { index } => out.push(describe_emoji(emoji.entries[index]))
             .File { id } => {
                 let item = describe(files, id)
                 // An app in the home folder is in both places.
@@ -73,12 +90,64 @@ pub fn run(
     out
 }
 
+/// The emoji and symbols that match `query`, best first.
+priv fn emoji_hits(
+    query: str,
+    term: str,
+    reach: bloodcast.emoji.Reach,
+    emoji: bloodcast.emoji.Table,
+    history: bloodcast.history.History,
+    now: u64,
+) -> Vec<Hit> {
+    let hits: Vec<Hit> = []
+    for index in 0..emoji.entries.len() {
+        let e = emoji.entries[index]
+        let .Some(found) = bloodcast.emoji.match_entry(query, e, reach) else { continue }
+        hits.push(Hit { score: bloodcast.rank.score(found, history.standing(term, e.text, now), e.kind), from: .Emoji { index } })
+    }
+    hits.sort_by { a, b => b.score.cmp(a.score) }
+    hits
+}
+
+/// Emoji and symbols alone. With nothing typed after the prefix, the most used come first, then the table's own order.
+priv fn only_emoji(
+    query: str,
+    term: str,
+    emoji: bloodcast.emoji.Table,
+    history: bloodcast.history.History,
+    now: u64,
+) -> Vec<bloodcast.model.Item> {
+    if !query.is_empty() {
+        let hits = emoji_hits(query, term, .Beginnings, emoji, history, now)
+        let out: Vec<bloodcast.model.Item> = []
+        for h in hits {
+            if out.len() >= MAX_RESULTS { break }
+            if h.from is .Emoji { index } { out.push(describe_emoji(emoji.entries[index])) }
+        }
+        return out
+    }
+    let order: Vec<(u64, u64)> = [(history.habit(emoji.entries[i].text, now), i) for i in 0..emoji.entries.len()]
+    order.sort_by { a, b => b.0.cmp(a.0) }
+    [describe_emoji(emoji.entries[order[i].1]) for i in 0..std.num.min(order.len(), MAX_RESULTS)]
+}
+
+priv fn describe_emoji(e: bloodcast.emoji.Entry) -> bloodcast.model.Item {
+    let detail = if e.kind is .Emoji { "Emoji" } else { "Symbol" }
+    bloodcast.model.Item { kind: e.kind, name: e.name.clone(), path: e.text.clone(), detail }
+}
+
 /// With nothing typed everything matches equally, and only habit decides.
 priv const NOTHING_TYPED: bloodcast.rank.Match = bloodcast.rank.Match { tier: .Exact, closeness: 0 }
 
+/// Apps, then emoji, then files.
 priv fn by_source(a: Source, b: Source, files: bloodcast.index.Index) -> Ordering {
     match a {
         .App { index: x } => if b is .App { index: y } { x.cmp(y) } else { .Less }
+        .Emoji { index: x } => match b {
+            .App { .. } => .Greater
+            .Emoji { index: y } => x.cmp(y)
+            .File { .. } => .Less
+        }
         .File { id: x } => if b is .File { id: y } { std.text.cmp(files.path(x.to_u64()), files.path(y.to_u64())) } else { .Greater }
     }
 }

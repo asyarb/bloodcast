@@ -1,0 +1,91 @@
+namespace bloodcast.emoji.tests
+
+priv fn run(h: bloodcast.history.History, query: str, apps: [str], paths: [str]) -> Vec<str> {
+    let m = fuzzy.Matcher.new(.Insensitive)
+    let items = [bloodcast.model.tests.app(n) for n in apps]
+    let files = if paths.len() == 0 { bloodcast.index.Index.empty() } else { bloodcast.index.tests.index_of(paths) }
+    let table = bloodcast.emoji.Table.standard()
+    [if r.kind is .Emoji | .Symbol { r.path.clone() } else { r.name.clone() } for r in bloodcast.search.run(mut m, query, items, files, table, h, 0)]
+}
+
+priv fn only(query: str) -> Vec<str> { run(bloodcast.history.History {}, query, [], []) }
+
+test "the table is complete: every line was read, and every character is there once" {
+    let t = bloodcast.emoji.Table.standard()
+    assert t.entries.len() > 2300
+    for i in 0..t.entries.len() {
+        let e = t.entries[i]
+        assert !e.name.is_empty() && !e.text.is_empty()
+        assert t.place(e.text) == .Some(i)
+    }
+}
+
+test "the prefix finds emoji and symbols by name, by the start of a word, and by other words" {
+    assert only(":rocket")[0] == "🚀"
+    assert only(": ROCKET ")[0] == "🚀"
+    assert only(":rock").contains("🚀")
+    assert only(":tears joy")[0] == "😂"
+    assert only(":cmd")[0] == "⌘"
+    assert only(":red heart")[0] == "❤️"
+    assert only(":heart")[0] == "❤️"
+    assert only(":england").contains("🏴󠁧󠁢󠁥󠁮󠁧󠁿")
+    assert only(":woman technologist")[0] == "👩‍💻"
+    assert only(":option key")[0] == "⌥"
+    assert only(":em dash")[0] == "—"
+    assert only(":alpha").contains("α")
+    assert only(":euro sign")[0] == "€"
+    assert only(":not equal")[0] == "≠"
+    assert only(":japan")[0] == "🇯🇵"
+    assert only(":reunion").contains("🇷🇪")
+    assert only(":zzzz").is_empty()
+}
+
+test "Unicode's keywords find emoji whose names do not say what they are for" {
+    let laughs = only(":laugh")
+    assert laughs.contains("😂") && laughs[0] == "🤣"
+    assert (laughs.find_index { t => t == "😂" }) < (laughs.find_index { t => t == "😹" })
+    assert only(":celebrate").contains("🎉")
+    assert only(":love").contains("❤️")
+    assert only(":currency").contains("€")
+    assert only("laugh")[..2] == ["🤣", "😂"] && only("laugh").len() == 3
+    assert only("celebrate")[0] == "🎉"
+}
+
+test "the prefix leaves out apps and files, and alone lists emoji with the used ones first" {
+    let h = bloodcast.history.History {}
+    assert run(h, ":rocket", ["Rocket"], ["rocket.txt"])[0] == "🚀"
+    assert !run(h, ":rocket", ["Rocket"], ["rocket.txt"]).contains("Rocket")
+    assert run(h, ":", ["Rocket"], ["rocket.txt"]).len() == 100
+    assert run(h, ":", [], [])[..2] == ["😊", "😂"]
+    h.record(bloodcast.history.Pick { query: ":rocket", id: "🚀", at: 0 })
+    assert run(h, ":", [], [])[0] == "🚀"
+    assert run(h, " : ", [], [])[1] == "😊"
+}
+
+test "an ordinary search shows few emoji, only for whole words, and after good matches" {
+    let h = bloodcast.history.History {}
+    assert run(h, "roc", [], []).is_empty()
+    assert run(h, "rocke", [], []).is_empty()
+    assert run(h, "of", [], []).is_empty()
+    assert run(h, "arrow", [], []).len() == 3
+    let found = run(h, "rocket", ["Rocket League", "Red Socket"], ["rocket.txt", "rocket plans.pdf"])
+    assert found == ["Rocket League", "rocket.txt", "🚀", "rocket plans.pdf", "🧑‍🚀", "👨‍🚀", "Red Socket"]
+    let hearts = run(h, "heart", ["Hearts"], ["heart rate.csv", "my heart.txt"])
+    assert hearts.len() == 6
+    assert hearts[..3] == ["Hearts", "heart rate.csv", "my heart.txt"]
+}
+
+test "a taught emoji comes first, and picks with the prefix do not change ordinary searches" {
+    let h = bloodcast.history.History {}
+    h.record(bloodcast.history.Pick { query: ": fire", id: "🔥", at: 0 })
+    assert run(h, "fire", ["Firefox"], [])[..2] == ["Firefox", "🔥"]
+    h.record(bloodcast.history.Pick { query: "fire", id: "🔥", at: 0 })
+    assert run(h, "fire", ["Firefox"], [])[..2] == ["🔥", "Firefox"]
+}
+
+test "used emoji appear among the most used, and unknown ones are left out" {
+    let h = bloodcast.history.History {}
+    for id in ["🚀", "🚀", "gone", "—"] { h.record(bloodcast.history.Pick { query: "", id: id.clone(), at: 0 }) }
+    h.record(bloodcast.history.Pick { query: "", id: "/Applications/Notes.app", at: 0 })
+    assert run(h, "", ["Notes"], []) == ["🚀", "Notes", "—"]
+}

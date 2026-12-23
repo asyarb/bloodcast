@@ -1,0 +1,59 @@
+/// Web searches: the search engines, and turning a query into an address. No I/O.
+namespace bloodcast.web
+
+@derive(Eq, Show)
+pub struct Engine {
+    pub name: str
+    /// The address of the results, with `MARK` where the query goes.
+    pub template: str
+}
+
+pub const MARK: str = "{query}"
+
+/// The one that is used until another is chosen.
+pub fn standard() -> Engine { engines()[0].clone() }
+
+/// The engines to choose from, starting with the standard one.
+pub fn engines() -> Vec<Engine> {
+    [
+        Engine { name: "Google", template: "https://www.google.com/search?q={query}" }
+        Engine { name: "DuckDuckGo", template: "https://duckduckgo.com/?q={query}" }
+        Engine { name: "Kagi", template: "https://kagi.com/search?q={query}" }
+    ]
+}
+
+/// Search engines refuse addresses of more than about 8,000 bytes. What does not fit is left out.
+const MAX_ENCODED: u64 = 6000
+
+/// How many characters of the query the result shows.
+const MAX_SHOWN: u64 = 60
+
+/// The address to open. Everything except letters, digits and `-._~` is encoded, so nothing in the query can change
+/// what the address means.
+pub fn Engine.url(e: Engine, query: str) -> str {
+    let encoded = ""
+    for c in query.trim().chars() {
+        let char = ""
+        std.text.push_char(mut char, c)
+        let one = ""
+        std.url.encode_component(mut one, char)
+        if encoded.len() + one.len() > MAX_ENCODED { break }
+        encoded.push(one)
+    }
+    e.template.replace(MARK, encoded)
+}
+
+/// The result that searches the web for `query`.
+pub fn Engine.item(e: Engine, query: str) -> bloodcast.model.Item {
+    let shown = ""
+    let count: u64 = 0
+    for c in query.trim().chars() {
+        count += 1
+        if count > MAX_SHOWN {
+            shown.push("…")
+            break
+        }
+        std.text.push_char(mut shown, c)
+    }
+    bloodcast.model.Item { kind: .Web, name: "Search ${e.name} for \"$shown\"", path: e.url(query), detail: "" }
+}

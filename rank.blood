@@ -37,17 +37,22 @@ pub struct Score {
 /// Adds what history knows to a match. There is no score without a match, so history alone cannot bring up
 /// an item.
 pub fn score(found: Match, known: bloodcast.history.Standing, kind: bloodcast.model.ItemKind) -> Score {
-    let favoured = kind is .App || known.habit > 0
-    Score { taught: known.picks, level: level(found.tier, favoured), led: known.leads, habit: known.habit, closeness: found.closeness }
+    let level = match kind {
+        .App => level(found.tier, true)
+        .Emoji | .Symbol => if found.tier is .Exact { 5 } else { 2 }
+        _ => level(found.tier, known.habit > 0)
+    }
+    Score { taught: known.picks, level, led: known.leads, habit: known.habit, closeness: found.closeness }
 }
 
 /// There are a hundred apps and a hundred thousand files, so an app that matches well comes before any file, and
-/// a file or folder only competes with apps on equal terms while it is being used.
+/// a file or folder only competes with apps on equal terms while it is being used. In between are 5, for an emoji with
+/// exactly the name that was typed, and 2, for any other: after every good match, and before scattered letters.
 priv fn level(tier: Tier, favoured: bool) -> u64 {
     match tier {
-        .Exact => if favoured { 7 } else { 4 }
-        .Prefix => if favoured { 6 } else { 3 }
-        .WordStart => if favoured { 5 } else { 2 }
+        .Exact => if favoured { 9 } else { 6 }
+        .Prefix => if favoured { 8 } else { 4 }
+        .WordStart => if favoured { 7 } else { 3 }
         .Fuzzy => if favoured { 1 } else { 0 }
     }
 }

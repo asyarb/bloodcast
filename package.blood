@@ -15,7 +15,7 @@ Package {
         macos: Link {
             c_sources: ["shim_mac.m"]
             c_flags: ["-std=c23", "-fobjc-arc"]
-            frameworks: ["AppKit", "CoreServices"]
+            frameworks: ["AppKit", "Carbon", "CoreServices"]
         }
     }
 }

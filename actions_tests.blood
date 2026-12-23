@@ -20,6 +20,16 @@ test "a failure names the app and gives only the first line of the reason" {
     assert bloodcast.actions.explain("Odd", "") == "Could not open Odd."
 }
 
+test "a web address is handed over as one, and a failure blames the browser, not the query" {
+    let search = bloodcast.web.standard().item("a; rm -rf / & b")
+    let cmd = bloodcast.actions.command(.Open, search)
+    assert cmd.program == "/usr/bin/open"
+    assert cmd.args == ["-u", "https://www.google.com/search?q=a%3B%20rm%20-rf%20%2F%20%26%20b"]
+    provide { bloodcast.worker.tests.Broken } {
+        assert bloodcast.actions.perform(.Open, search) == .Some("Could not open your browser. It is damaged.")
+    }
+}
+
 test "success says nothing" {
     provide { std.sys.Process.Test } { assert bloodcast.actions.perform(.Open, odd()) is .None }
 }

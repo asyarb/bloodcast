@@ -3,7 +3,7 @@ namespace bloodcast.search.tests
 priv fn find(query: str, names: [str]) -> Vec<str> {
     let apps = [bloodcast.model.Item { kind: .App, name: names[i].clone(), path: "/$i/${names[i]}.app", detail: "" } for i in 0..names.len()]
     let m = fuzzy.Matcher.new(.Insensitive)
-    [r.path.clone() for r in bloodcast.search.run(mut m, query, apps, bloodcast.index.Index.empty(), bloodcast.history.History {}, 0)]
+    [r.path.clone() for r in bloodcast.search.run(mut m, query, apps, bloodcast.index.Index.empty(), bloodcast.emoji.Table.empty(), bloodcast.history.History {}, 0)]
 }
 
 test "results run from exact, through prefix and word start, to fuzzy" {
@@ -46,7 +46,7 @@ priv fn pick(mut h: bloodcast.history.History, query: str, name: str, times: u64
 priv fn ranked(h: bloodcast.history.History, query: str, names: [str], now: u64) -> Vec<str> {
     let m = fuzzy.Matcher.new(.Insensitive)
     let apps = [app(n) for n in names]
-    [r.name.clone() for r in bloodcast.search.run(mut m, query, apps, bloodcast.index.Index.empty(), h, now)]
+    [r.name.clone() for r in bloodcast.search.run(mut m, query, apps, bloodcast.index.Index.empty(), bloodcast.emoji.Table.empty(), h, now)]
 }
 
 const FF: [str; 3] = ["FF Works", "Final Fantasy", "Firefox"]
@@ -166,6 +166,9 @@ priv fn kind_name(k: bloodcast.model.ItemKind) -> str {
         .App => "App"
         .Folder => "Folder"
         .File => "File"
+        .Emoji => "Emoji"
+        .Symbol => "Symbol"
+        .Web => "Web"
     }
 }
 
@@ -174,7 +177,7 @@ priv fn mixed(h: bloodcast.history.History, query: str, names: [str], paths: [st
     let m = fuzzy.Matcher.new(.Insensitive)
     let apps = [app(n) for n in names]
     let files = bloodcast.index.tests.index_of(paths)
-    ["${kind_name(r.kind)} ${r.name}" for r in bloodcast.search.run(mut m, query, apps, files, h, 0)]
+    ["${kind_name(r.kind)} ${r.name}" for r in bloodcast.search.run(mut m, query, apps, files, bloodcast.emoji.Table.empty(), h, 0)]
 }
 
 test "apps that match well come before better matching files, which come before poorly matching apps" {
@@ -215,8 +218,8 @@ test "files need two characters, and say where they are" {
     let m = fuzzy.Matcher.new(.Insensitive)
     let files = bloodcast.index.tests.index_of(["a/plan.pdf", "b/plan.pdf", "plan.pdf"])
     let h = bloodcast.history.History {}
-    assert bloodcast.search.run(mut m, "p", [], files, h, 0).is_empty()
-    assert [r.detail.clone() for r in bloodcast.search.run(mut m, "plan", [], files, h, 0)] == ["~", "~/a", "~/b"]
+    assert bloodcast.search.run(mut m, "p", [], files, bloodcast.emoji.Table.empty(), h, 0).is_empty()
+    assert [r.detail.clone() for r in bloodcast.search.run(mut m, "plan", [], files, bloodcast.emoji.Table.empty(), h, 0)] == ["~", "~/a", "~/b"]
 }
 
 test "an app that is also in the home folder is listed once" {
@@ -229,6 +232,6 @@ test "an app that is also in the home folder is listed once" {
     let apps = [mine]
     let h = bloodcast.history.History {}
     h.record(bloodcast.history.Pick { query: "", id, at: 0 })
-    assert bloodcast.search.run(mut m, "mine", apps, files, h, 0).len() == 1
-    assert bloodcast.search.run(mut m, "", apps, files, h, 0).len() == 1
+    assert bloodcast.search.run(mut m, "mine", apps, files, bloodcast.emoji.Table.empty(), h, 0).len() == 1
+    assert bloodcast.search.run(mut m, "", apps, files, bloodcast.emoji.Table.empty(), h, 0).len() == 1
 }

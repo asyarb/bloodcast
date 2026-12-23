@@ -4,7 +4,7 @@ namespace bloodcast.worker.tests
 const DIR: str = "/data/Bloodcast"
 
 /// A `Process` whose every command fails, as `open` does for a damaged app.
-priv layer Broken: std.sys.Process {
+pub layer Broken: std.sys.Process {
     fn run_status(cmd: std.sys.Command) -> std.sys.Output fails { std.sys.IoError } {
         std.sys.Output { status: .Code { code: 1 }, stdout: "", stderr: "It is damaged." }
     }
@@ -15,8 +15,12 @@ priv layer Broken: std.sys.Process {
     fn exit(code: u8) {}
 }
 
-/// Takes the queued picks, with the queue already closed, and returns how many messages reached the main loop.
 priv fn finish(actions: [bloodcast.model.Action]) -> u64 needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.os.Libc, std.sys.ProcSys, bloodcast.mac.Names } fails { std.os.Errno } {
+    finish_jobs([.Perform { action, item: bloodcast.model.tests.app("Firefox"), query: "ff" } for action in actions])?
+}
+
+/// Takes the queued jobs, with the queue already closed, and returns how many messages reached the main loop.
+priv fn finish_jobs(move todo: Vec<bloodcast.worker.Job>) -> u64 needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.os.Libc, std.sys.ProcSys, bloodcast.mac.Names } fails { std.os.Errno } {
     let ends = std.sys.PipePair { read: -1, write: -1 }
     let _ = std.sys.ProcSys.pipe(mut ends)?
     let wake_in = std.os.from_raw(ends.read)
@@ -24,9 +28,7 @@ priv fn finish(actions: [bloodcast.model.Action]) -> u64 needs { std.sys.Fs, std
     let store = std.sync.Mutex.new(bloodcast.worker.Store { dir: DIR })
     let jobs = std.sync.Channel.new<bloodcast.worker.Job>(0)
     let results = std.sync.Channel.new<bloodcast.worker.Outcome>(0)
-    for action in actions {
-        let _ = jobs.send(.Perform { action, item: bloodcast.model.tests.app("Firefox"), query: "ff" })
-    }
+    for job in move todo { let _ = jobs.send(move job) }
     std.sync.Channel.close(jobs)
     bloodcast.worker.run(jobs, results, wake_out, "/home/me", store)
     let count = results.len()
@@ -51,5 +53,16 @@ test "a launch that fails teaches nothing" {
     provide { std.sys.MemFs, Broken, std.sys.Clock.Fixed, std.sys.Stdio.Null, std.os.Libc, std.sys.ProcSys, bloodcast.mac.Names } {
         assert finish([.Open])? == 1
         assert !std.sys.Fs.exists(DIR)?
+    }
+}
+
+test "a copied emoji is remembered under what was typed, and a web search leaves no trace" {
+    provide { std.sys.MemFs, std.sys.Process.Test, std.sys.Clock.Fixed, std.sys.Stdio.Null, std.os.Libc, std.sys.ProcSys, bloodcast.mac.Names } {
+        let search = bloodcast.web.standard().item("private matter")
+        assert finish_jobs([.Perform { action: .Open, item: search, query: "private matter" }])? == 0
+        assert !std.sys.Fs.exists(DIR)?
+        // Only the saved history is announced: the main loop has learned from the copy already.
+        assert finish_jobs([.Save { pick: bloodcast.history.Pick { query: ": Rocket", id: "🚀", at: 0 } }])? == 1
+        assert bloodcast.history.load(DIR).standing(":rocket", "🚀", 0).picks == 1000
     }
 }
