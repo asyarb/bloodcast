@@ -13,11 +13,9 @@ pub struct Signs {
 pub const COPYING: i64 = -1
 const NOTHING_COPIED_YET: i64 = -2
 
-pub fn Signs.new() -> Signs { Signs { own: std.sync.Atomic.new(NOTHING_COPIED_YET), hidden_at: std.sync.Atomic.new(0) } }
+pub fn Signs.new() -> Signs { Signs { own: std.sync.Atomic.new(NOTHING_COPIED_YET), hidden_at: std.sync.Atomic.new(bloodcast.worker.NEVER_HIDDEN) } }
 
 const COMPARE_COUNT_EVERY_NS: u64 = 500000000
-
-const DRAWING_STALLS_AFTER_HIDING_NS: u64 = 100000000
 
 const SWEEP_EVERY_NS: u64 = 3600000000000
 
@@ -56,8 +54,7 @@ pub fn watch(
             let text = std.bytes.Bytes.zeroed(bloodcast.clipboard.MAX_TEXT)
             loop {
                 for o in w.check(mut text, signs) {
-                    wait_until_hidden_panel_can_draw(signs)
-                    if !bloodcast.worker.deliver(results, wake, o.clone()) { return }
+                    if !bloodcast.worker.deliver(results, wake, signs.hidden_at, o.clone()) { return }
                 }
                 match move orders.recv_timeout(COMPARE_COUNT_EVERY_NS) {
                     .Ok(next) => {
@@ -119,12 +116,6 @@ priv fn Watching.look_up_access(mut w: Watching, mut out: Vec<bloodcast.worker.O
 
 pub fn now_ms() -> u64 needs { std.sys.Clock } { std.num.max(std.sys.Clock.wall().ns, 0).to_u64() / 1000000 }
 
-priv fn wait_until_hidden_panel_can_draw(signs: Signs) needs { std.sys.Clock } {
-    let until = signs.hidden_at.load(.Acquire) + DRAWING_STALLS_AFTER_HIDING_NS
-    let now = std.sys.Clock.now()
-    if now < until { std.sys.Clock.sleep(std.time.nanos(until - now)) }
-}
-
 pub fn keep(
     chores: std.sync.Channel<bloodcast.clipboard.Chore>,
     results: std.sync.Channel<bloodcast.worker.Outcome>,
@@ -133,7 +124,7 @@ pub fn keep(
     signs: Signs,
 ) needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.os.Libc } {
     bloodcast.clipboard.sweep(dir, now_ms())
-    if !bloodcast.worker.deliver(results, wake, .Saved { count: bloodcast.clipboard.count(dir) }) { return }
+    if !bloodcast.worker.deliver(results, wake, signs.hidden_at, .Saved { count: bloodcast.clipboard.count(dir) }) { return }
     let saving = true
     loop {
         let news: Option<bloodcast.worker.Outcome> = match move chores.recv_timeout(SWEEP_EVERY_NS) {
@@ -158,8 +149,7 @@ pub fn keep(
             }
         }
         if move news is .Some(o) {
-            wait_until_hidden_panel_can_draw(signs)
-            if !bloodcast.worker.deliver(results, wake, move o) { return }
+            if !bloodcast.worker.deliver(results, wake, signs.hidden_at, move o) { return }
         }
     }
 }

@@ -31,6 +31,7 @@ pub fn run(
     jobs: std.sync.Channel<Job>,
     results: std.sync.Channel<Outcome>,
     wake: std.os.Fd,
+    hidden_at: std.sync.Atomic<u64>,
     home: str,
     store: std.sync.Mutex<Store>,
 ) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.os.Libc, bloodcast.mac.Names } {
@@ -39,7 +40,7 @@ pub fn run(
         let outcome: Option<Outcome> = match move job {
             .ScanApps => .Some(scan_apps(home))
             .LoadHistory => {
-                store.with { mut s => ensure_loaded(mut s, results, wake) }
+                store.with { mut s => ensure_loaded(mut s, results, wake, hidden_at) }
                 .None
             }
             .Perform { action, item, query } => match bloodcast.actions.perform(action, item) {
@@ -50,7 +51,7 @@ pub fn run(
                         .None
                     } else {
                         let pick = bloodcast.history.Pick { query: query.clone(), id: item.path.clone(), at: now() }
-                        store.with { mut s => remember(mut s, pick, results, wake) }
+                        store.with { mut s => remember(mut s, pick, results, wake, hidden_at) }
                         .Some(.Picked { pick })
                     }
                 }
@@ -60,22 +61,27 @@ pub fn run(
                 if gone { .None } else { .Some(.Failed { message: "Could not delete the usage history from the disk." }) }
             }
             .SaveLearnedPick { pick } => {
-                store.with { mut s => remember(mut s, pick, results, wake) }
+                store.with { mut s => remember(mut s, pick, results, wake, hidden_at) }
                 .None
             }
         }
         if move outcome is .Some(o) {
-            if !deliver(results, wake, move o) { return }
+            if !deliver(results, wake, hidden_at, move o) { return }
         }
     }
 }
 
 pub fn now() -> u64 needs { std.sys.Clock } { std.num.max(std.sys.Clock.wall().ns, 0).to_u64() / 1000000000 }
 
-priv fn ensure_loaded(mut s: Store, results: std.sync.Channel<Outcome>, wake: std.os.Fd) needs { std.sys.Fs, std.sys.Stdio, std.os.Libc } {
+priv fn ensure_loaded(
+    mut s: Store,
+    results: std.sync.Channel<Outcome>,
+    wake: std.os.Fd,
+    hidden_at: std.sync.Atomic<u64>,
+) needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.os.Libc } {
     if !(s.history is .None) { return }
     let history = bloodcast.history.load(s.dir)
-    let _ = deliver(results, wake, .History { history: history.clone() })
+    let _ = deliver(results, wake, hidden_at, .History { history: history.clone() })
     s.history = .Some(history)
 }
 
@@ -84,8 +90,9 @@ priv fn remember(
     pick: bloodcast.history.Pick,
     results: std.sync.Channel<Outcome>,
     wake: std.os.Fd,
-) needs { std.sys.Fs, std.sys.Stdio, std.os.Libc } {
-    ensure_loaded(mut s, results, wake)
+    hidden_at: std.sync.Atomic<u64>,
+) needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.os.Libc } {
+    ensure_loaded(mut s, results, wake, hidden_at)
     let h = std.mem.replace(mut s.history, .None) ?? bloodcast.history.History {}
     h.record(pick)
     bloodcast.history.save(h, s.dir) catch {
@@ -102,12 +109,13 @@ priv fn forget(mut s: Store) -> bool needs { std.sys.Fs } {
 pub fn watch_apps(
     results: std.sync.Channel<Outcome>,
     wake: std.os.Fd,
+    hidden_at: std.sync.Atomic<u64>,
     home: str,
 ) needs { std.sys.Fs, std.sys.Clock, std.os.Libc, bloodcast.mac.Names } {
     let config = watch.Config { ignore: [], coalesce_ms: GATHER_ONE_INSTALL_MS, gitignore: false }
     let w = watch.Watch.open(move config) catch {
         std.sys.IoError { .. } => {
-            let _ = deliver(results, wake, scan_apps(home))
+            let _ = deliver(results, wake, hidden_at, scan_apps(home))
             return
         }
     }
@@ -119,7 +127,7 @@ pub fn watch_apps(
         attach_new_and_known_folders(mut w, home)
         let scanned_after_attaching: Option<Outcome> = if stale { .Some(scan_apps(home)) } else { .None }
         if move scanned_after_attaching is .Some(apps) {
-            if !deliver(results, wake, move apps) { return }
+            if !deliver(results, wake, hidden_at, move apps) { return }
         }
         events.clear()
         lost.clear()
@@ -141,6 +149,7 @@ fn Wishes.take(mut w: Wishes) -> Option<bloodcast.files.Rules> { std.mem.replace
 pub fn watch_files(
     results: std.sync.Channel<Outcome>,
     wake: std.os.Fd,
+    hidden_at: std.sync.Atomic<u64>,
     home: str,
     dir: str,
     wishes: std.sync.Mutex<Wishes>,
@@ -150,18 +159,18 @@ pub fn watch_files(
     let watching_since_before_scan = bloodcast.mac.Disk.watch_start_once(root) == 1
     let ix = bloodcast.index.Index.empty()
     if bloodcast.files.load(dir, root, rules) is .Some(saved) {
-        if !deliver(results, wake, .Files { index: saved.clone() }) { return }
+        if !deliver(results, wake, hidden_at, .Files { index: saved.clone() }) { return }
         ix = bloodcast.files.scan(root, rules, [])
-        if !deliver(results, wake, .Files { index: ix.clone() }) { return }
+        if !deliver(results, wake, hidden_at, .Files { index: ix.clone() }) { return }
     } else {
         ix = bloodcast.files.scan(root, rules, bloodcast.files.MACOS_ASKS_BEFORE_OPENING)
-        if !deliver(results, wake, .Files { index: ix.clone() }) { return }
+        if !deliver(results, wake, hidden_at, .Files { index: ix.clone() }) { return }
         for name in bloodcast.files.MACOS_ASKS_BEFORE_OPENING {
             let folder = bloodcast.files.Changed { path: std.path.join(root, name), below: false }
-            if !deliver(results, wake, .FilesChanged { change: bloodcast.files.sync(mut ix, [folder], rules) }) { return }
+            if !deliver(results, wake, hidden_at, .FilesChanged { change: bloodcast.files.sync(mut ix, [folder], rules) }) { return }
         }
     }
-    if !deliver(results, wake, .Refused { names: bloodcast.files.refused(root, rules) }) { return }
+    if !deliver(results, wake, hidden_at, .Refused { names: bloodcast.files.refused(root, rules) }) { return }
     save_files(ix, dir, rules)
     let saved_at = std.sys.Clock.now()
     let unsaved = false
@@ -173,8 +182,8 @@ pub fn watch_files(
         if (wishes.with { mut w => w.take() }) is .Some(wanted) {
             rules = wanted
             ix = bloodcast.files.scan(root, rules, [])
-            if !deliver(results, wake, .Files { index: ix.clone() }) { return }
-            if !deliver(results, wake, .Refused { names: bloodcast.files.refused(root, rules) }) { return }
+            if !deliver(results, wake, hidden_at, .Files { index: ix.clone() }) { return }
+            if !deliver(results, wake, hidden_at, .Refused { names: bloodcast.files.refused(root, rules) }) { return }
             save_files(ix, dir, rules)
             saved_at = std.sys.Clock.now()
             unsaved = false
@@ -183,18 +192,18 @@ pub fn watch_files(
         let lost_track = changed.any { c => c.below && c.path == root }
         if lost_track {
             ix = bloodcast.files.scan(root, rules, [])
-            if !deliver(results, wake, .Files { index: ix.clone() }) { return }
+            if !deliver(results, wake, hidden_at, .Files { index: ix.clone() }) { return }
             unsaved = true
         } else {
             let change = bloodcast.files.sync(mut ix, changed, rules)
             if !change.is_empty() {
-                if !deliver(results, wake, .FilesChanged { change }) { return }
+                if !deliver(results, wake, hidden_at, .FilesChanged { change }) { return }
                 unsaved = true
             }
         }
         if ix.is_sparse() {
             ix = ix.compact()
-            if !deliver(results, wake, .Files { index: ix.clone() }) { return }
+            if !deliver(results, wake, hidden_at, .Files { index: ix.clone() }) { return }
         }
         if unsaved && std.sys.Clock.now() - saved_at >= SAVE_EVERY_NS {
             save_files(ix, dir, rules)
@@ -239,8 +248,29 @@ fn scan_apps(home: str) -> Outcome needs { std.sys.Fs, bloodcast.mac.Names } {
     .Apps { items }
 }
 
-pub fn deliver(results: std.sync.Channel<Outcome>, wake: std.os.Fd, move outcome: Outcome) -> bool needs { std.os.Libc } {
+pub const NEVER_HIDDEN: u64 = 0
+
+const DRAWING_STALLS_AFTER_HIDING_NS: u64 = 100000000
+
+pub fn deliver(
+    results: std.sync.Channel<Outcome>,
+    wake: std.os.Fd,
+    hidden_at: std.sync.Atomic<u64>,
+    move outcome: Outcome,
+) -> bool needs { std.sys.Clock, std.os.Libc } {
+    wait_until_hidden_panel_can_draw(hidden_at)
     let _ = results.send(move outcome)
     std.os.write_all(wake, [1]) catch { std.os.Errno { .. } => return false }
     true
+}
+
+fn wait_until_hidden_panel_can_draw(hidden_at: std.sync.Atomic<u64>) needs { std.sys.Clock } {
+    loop {
+        let hidden = hidden_at.load(.Acquire)
+        if hidden == NEVER_HIDDEN { return }
+        let until = hidden + DRAWING_STALLS_AFTER_HIDING_NS
+        let now = std.sys.Clock.now()
+        if now >= until { return }
+        std.sys.Clock.sleep(std.time.nanos(until - now))
+    }
 }

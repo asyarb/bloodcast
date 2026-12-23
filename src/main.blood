@@ -70,10 +70,10 @@ pub fn main() -> u8 {
         let signs = bloodcast.recorder.Signs.new()
         let code = EXIT_OK
         scope {
-            let watcher = fork { bloodcast.worker.watch_apps(results, wake_out, home) }
-            let indexer = fork { bloodcast.worker.watch_files(results, wake_out, home, dir, wishes) }
-            let launcher = fork { bloodcast.worker.run(jobs, results, wake_out, home, store) }
-            let launcher_while_the_first_waits = fork { bloodcast.worker.run(jobs, results, wake_out, home, store) }
+            let watcher = fork { bloodcast.worker.watch_apps(results, wake_out, signs.hidden_at, home) }
+            let indexer = fork { bloodcast.worker.watch_files(results, wake_out, signs.hidden_at, home, dir, wishes) }
+            let launcher = fork { bloodcast.worker.run(jobs, results, wake_out, signs.hidden_at, home, store) }
+            let launcher_while_the_first_waits = fork { bloodcast.worker.run(jobs, results, wake_out, signs.hidden_at, home, store) }
             let recorder = fork { bloodcast.recorder.watch(orders, results, wake_out, signs) }
             let keeper = fork { bloodcast.recorder.keep(chores, results, wake_out, dir, signs) }
             let s = bloodcast.model.State {
