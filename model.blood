@@ -1,0 +1,58 @@
+/// App state, and how messages change it. No I/O, so tests need no window.
+namespace bloodcast.model
+
+pub enum Msg {
+    /// The global shortcut.
+    Toggle
+    /// Esc.
+    Dismiss
+    /// The panel gained or lost the keyboard, for example after a click elsewhere.
+    Focus { focused: bool }
+    Edit { text: str }
+    /// The worker has put at least one result in its outbox.
+    WorkerReady
+}
+
+@derive(Copy, Eq, Show)
+pub enum Phase {
+    Hidden
+    /// Asked to open; the main loop still has to pick a display.
+    Opening
+    Open
+}
+
+pub struct State {
+    pub phase: Phase = .Hidden
+    pub query: str = ""
+    pub origin: ui.app.Point = ui.app.Point { x: 0.0, y: 0.0 }
+    pub status: str = ""
+    /// Set when a worker result is waiting to be collected by the main loop.
+    pub collect: bool = false
+}
+
+pub const PANEL_W: f32 = 680.0
+pub const PANEL_H: f32 = 96.0
+/// How far down the display the panel's top edge sits.
+const TOP_FRACTION: f32 = 0.22
+
+pub fn State.update(mut s: State, move msg: Msg) {
+    match move msg {
+        .Toggle => if s.phase is .Hidden { s.open() } else { s.phase = .Hidden }
+        .Dismiss => s.phase = .Hidden
+        .Focus { focused } => if !focused && s.phase is .Open { s.phase = .Hidden }
+        .Edit { text } => s.query = text
+        .WorkerReady => s.collect = true
+    }
+}
+
+fn State.open(mut s: State) {
+    s.phase = .Opening
+    s.query = ""
+    s.status = ""
+}
+
+/// Finishes opening, on the display whose usable area is `x, y, w, h` (AppKit points, y up).
+pub fn State.place(mut s: State, x: f32, y: f32, w: f32, h: f32) {
+    s.origin = ui.app.Point.new(x + (w - PANEL_W) / 2.0, y + h * (1.0 - TOP_FRACTION) - PANEL_H)
+    s.phase = .Open
+}

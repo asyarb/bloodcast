@@ -40,13 +40,14 @@ shortcut -> show panel -> type -> search all sources -> rank -> draw
 
 ### What Blood already provides
 
-Checked against the Blood 0.0.19 signatures and macOS source, but not yet run:
+The panel, the shortcut and background wake-ups were run in milestone 0; results are in
+[PLATFORM.md](PLATFORM.md). The rest was checked against the Blood 0.0.19 signatures and source only:
 
 | Need | Provided by |
 |---|---|
 | Floating panel that takes typing without activating the app, on every Space | `ui.app` `WindowKind.FloatingPanel` |
 | Global shortcut, with no Accessibility permission | `ui.Window.register_hotkey` (Carbon) |
-| Hiding the Dock icon | `ui.Window.set_dock_icon_visible` |
+| Waking the window from a background worker | `ui.app.Shell.fd`, with a pipe |
 | App and file icons (loaded off the main thread), and emoji | `ui.View.icon` with `IconKind.File` and `.Emoji` |
 | Native glass background | `ui.Window.set_glass` |
 | Fuzzy matching with no allocation per candidate | `fuzzy.Matcher` |
@@ -56,9 +57,12 @@ Checked against the Blood 0.0.19 signatures and macOS source, but not yet run:
 `ui.desktop.open_url` accepts only `http`, `https` and `mailto`. Apps, files and folders are opened by
 running `/usr/bin/open <path>` with the path as a single argument, never through a shell.
 
-One small Objective-C shim is needed, for clipboard history: Blood can read and write clipboard text, but
-cannot report the change counter, the privacy markers or the permission state. Any other gap found in
-milestone 0 goes in the same file.
+One small Objective-C shim, `shim_mac.m`, covers what Blood does not offer:
+
+- **Dock icon:** `ui` shows one briefly at every launch. The shim stops it from ever appearing.
+- **Panel animation:** macOS fades the panel out over about 280 ms. The shim turns that off.
+- **Clipboard history** (milestone 5): Blood can read and write clipboard text, but cannot report the change
+  counter, the privacy markers or the permission state.
 
 ### Code layout
 
@@ -66,6 +70,7 @@ milestone 0 goes in the same file.
 |---|---|
 | `main.blood` | Startup, wiring services, event loop |
 | `model.blood` | `Item`, `ItemKind`, `Action`, app state, messages |
+| `worker.blood` | Background jobs, and waking the main loop with their results |
 | `search.blood` | Runs a query over every source and merges results |
 | `rank.blood` | Scoring; pure functions |
 | `history.blood` | Usage counts and learned search terms; load and save |
@@ -73,7 +78,7 @@ milestone 0 goes in the same file.
 | `files.blood` | Builds, saves and updates the file index |
 | `emoji.blood` | Emoji and symbol table with keywords |
 | `clipboard.blood` | Clipboard history: what to keep, limits, load and save |
-| `clipboard_mac.m` | The shim: change counter, privacy markers, permission state |
+| `shim_mac.m`, `mac.blood` | The shim, and its Blood declarations |
 | `web.blood` | Search engine URL templates and query encoding |
 | `actions.blood` | Open, reveal, copy, search the web |
 | `settings.blood` | Settings data; load and save |
@@ -160,14 +165,14 @@ as you could read it.
 
 ## Speed targets
 
-Targets, not measurements. Milestone 0 gives the first real numbers, on this M2.
+Measured in milestone 0 on this M2, with an empty panel and no index.
 
-| Measure | Target |
-|---|---|
-| Shortcut to visible panel | under 50 ms |
-| Keystroke to ranked results, all sources | under 8 ms |
-| CPU while hidden | about 0%, including the clipboard check |
-| Memory with the full index | under 150 MB |
+| Measure | Target | Milestone 0 |
+|---|---|---|
+| Shortcut to visible panel | under 50 ms | median 12 ms, worst 43 ms |
+| Keystroke to ranked results, all sources | under 8 ms | not measured yet |
+| CPU while hidden | about 0%, including the clipboard check | 0.03%, no clipboard check yet |
+| Memory with the full index | under 150 MB | 26 MB before any index |
 
 ## Milestones
 
@@ -181,6 +186,9 @@ Done when all of these have been seen working, or have a chosen workaround:
 - The Dock icon stays hidden, including during launch.
 - A background worker can wake the window with results.
 - Opening time, idle CPU and base memory are recorded.
+
+Status: all seen working, with the shim, except that multiple displays are
+[untested](PLATFORM.md#still-to-check-by-hand): only one was available.
 
 **1. App launcher.** App list, fuzzy search, icons, keyboard control, launch on Enter.
 Done when it can launch any installed app.
@@ -200,7 +208,7 @@ Done when copies from other apps appear, marked passwords do not, the limits hol
 about 0%.
 
 **6. Settings and daily use.** Settings window, `Bloodcast.app` bundle with an icon, launch at login,
-first-run check that Cmd+Space is free, switch from Option+Space to Cmd+Space.
+first-run check that Cmd+Space is free (claiming it succeeds even when another app has it), switch from Option+Space to Cmd+Space.
 Done when it has replaced Spotlight's shortcut and starts at login.
 
 Learning comes before files because it shapes the item model, and it is what makes daily use pleasant.
@@ -209,9 +217,9 @@ Learning comes before files because it shapes the item model, and it is what mak
 
 | Risk | Plan |
 |---|---|
-| **Blood is pre-alpha**, and updates may break the code | Pin the compiler version and update deliberately |
-| **Shortcut or focus behaves differently than the source suggests** | Milestone 0 tests it first; drop from `ui.app.Runner` to the lower-level `ui.Window` loop, or add a small shim |
-| **Dock icon flashes at launch**, because `ui` starts as a normal app before hiding the icon | Check in milestone 0; shim if visible |
+| **Blood is pre-alpha**, and updates may break the code | The compiler is pinned in `package.blood`; update deliberately |
+| **The Dock icon returns**, because the shim relies on creating the app object before `ui` does | Repeat the launch check in PLATFORM.md after each Blood update |
+| **A second window raises idle CPU**, because `ui.app.Runner` then wakes every 16 ms | Measure at milestone 6; open the settings window only while in use |
 | **Cmd+Space belongs to Spotlight** on this Mac today | You turn it off in System Settings > Keyboard > Keyboard Shortcuts > Spotlight at milestone 6; Option+Space until then |
 | **macOS asks for access** to Desktop, Documents and Downloads, and may ask again after each rebuild, since this Mac has no code-signing identity | Create a local signing certificate at milestone 3, with your approval; skip folders you decline |
 | **Clipboard permission is refused, or macOS keeps asking** | Check the permission state before reading, never read while it is denied, and show how to fix it in settings |

@@ -1,0 +1,46 @@
+/// Runs work off the main thread and wakes the main loop when a result is ready.
+///
+/// Results travel through a channel. A byte in a pipe is only the wake-up: the window's event loop
+/// watches the read end, so nothing polls.
+namespace bloodcast.worker
+
+pub enum Job { CountEntries { path: str } }
+
+pub enum Outcome { Entries { path: str, count: u64 }, Failed { path: str } }
+
+/// Milestone 0 only: long enough for the main loop to go to sleep before the result arrives, so a
+/// result on screen proves the wake-up worked.
+const DEMO_DELAY_MS: i64 = 500
+
+/// Takes jobs until `jobs` is closed.
+pub fn run(
+    jobs: std.sync.Channel<Job>,
+    results: std.sync.Channel<Outcome>,
+    wake: std.os.Fd,
+) needs { std.sys.Fs, std.sys.Clock, std.os.Libc } {
+    loop {
+        let job = jobs.recv() catch { std.sync.ChannelClosed { .. } => return }
+        std.sys.Clock.sleep(std.time.millis(DEMO_DELAY_MS))
+        let _ = results.send(perform(move job))
+        // Without a wake-up no result would ever be seen, so there is no point going on.
+        std.os.write_all(wake, [1]) catch { std.os.Errno { .. } => return }
+    }
+}
+
+pub fn perform(move job: Job) -> Outcome needs { std.sys.Fs } {
+    match move job {
+        .CountEntries { path } => {
+            let count = try { std.sys.Fs.list(path)?.len() } catch {
+                std.sys.IoError { .. } => return .Failed { path }
+            }
+            .Entries { path, count }
+        }
+    }
+}
+
+pub fn describe(o: Outcome) -> str {
+    match o {
+        .Entries { path, count } => "$count items in $path"
+        .Failed { path } => "Could not read $path"
+    }
+}

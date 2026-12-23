@@ -1,13 +1,125 @@
+/// Startup, and the loop that connects the window, the state and the background worker.
 namespace bloodcast
 
-pub fn greet() -> str {
-    "hello from bloodcast\n"
+@derive(Copy, Eq)
+enum Win { Panel }
+
+/// Virtual key code for Space.
+const KEY_SPACE: u32 = 49
+
+fn panel_spec(s: bloodcast.model.State) -> ui.app.WindowSpec {
+    ui.app.WindowSpec {
+        kind: .FloatingPanel {
+            size: ui.app.Size.new(bloodcast.model.PANEL_W, bloodcast.model.PANEL_H)
+            origin: .Some(s.origin)
+            visible: s.phase is .Open
+        }
+    }
 }
 
-pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
-    std.sys.Stdio.write_out(greet())?
+fn draw(_w: Win, s: bloodcast.model.State, mut v: ui.View<bloodcast.model.Msg>) {
+    bloodcast.view.draw(s, mut v)
 }
 
-test "greets" {
-    assert greet() == "hello from bloodcast\n"
+fn update(mut s: bloodcast.model.State, move msg: bloodcast.model.Msg, mut cmds: ui.Cmds<bloodcast.model.Msg>) {
+    s.update(move msg)
+    if s.phase is .Opening { cmds.focus(bloodcast.view.query_field()) }
+}
+
+/// `0` on a clean exit, `1` if the wake-up pipe or the shortcut is unavailable, `2` if the window is,
+/// `3` if the app could not be kept out of the Dock.
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.tasks.PoolTasks, ui.WindowHost, bloodcast.mac.Shim } {
+        if bloodcast.mac.Shim.start_as_accessory() != 1 { return 3 }
+        let ends = std.sys.PipePair { read: -1, write: -1 }
+        let _ = std.sys.ProcSys.pipe(mut ends) catch { std.os.Errno { .. } => return 1 }
+        let wake_in = std.os.from_raw(ends.read)
+        let wake_out = std.os.from_raw(ends.write)
+        let jobs = std.sync.Channel.new<bloodcast.worker.Job>(0)
+        let results = std.sync.Channel.new<bloodcast.worker.Outcome>(0)
+        let code: u8 = 0
+        scope {
+            let task = fork { bloodcast.worker.run(jobs, results, wake_out) }
+            code = run_ui(jobs, results, wake_in)
+            std.sync.Channel.close(jobs)
+            std.tasks.Task.join_ok(move task)
+        }
+        std.sync.Channel.release(move jobs)
+        std.sync.Channel.release(move results)
+        std.os.close_quiet(move wake_in)
+        std.os.close_quiet(move wake_out)
+        code
+    }
+}
+
+fn run_ui(
+    jobs: std.sync.Channel<bloodcast.worker.Job>,
+    results: std.sync.Channel<bloodcast.worker.Outcome>,
+    wake: std.os.Fd,
+) -> u8 needs { ui.WindowHost, bloodcast.mac.Shim, std.os.Libc } {
+    let r = ui.app.Runner.open<Win, bloodcast.model.Msg>()
+    defer r.close()
+    r.set_quit_policy(.Explicit)
+    let s = bloodcast.model.State {}
+    let started = false
+    while r.next(mut s, { s, mut sh =>
+        sh.window_with(.Panel, "Bloodcast", panel_spec(s))
+        sh.on_change { info => .Focus { focused: info.focused } }
+        sh.fd(wake.borrow().raw_fd(), .WorkerReady)
+    }, draw, update) {
+        if !started {
+            if !r.is_open(.Panel) { return 2 }
+            if !claim_shortcut(mut r) { return 1 }
+            bloodcast.mac.Shim.stop_window_animations()
+            started = true
+        }
+        if s.phase is .Opening {
+            place(mut r, mut s)
+            let _ = jobs.send(.CountEntries { path: "/Applications" })
+        }
+        if s.collect {
+            s.collect = false
+            drain(wake)
+            collect(results, mut s)
+            r.invalidate(.Panel)
+        }
+    }
+    0
+}
+
+/// Claims the shortcut. `false` if macOS refuses. It does not refuse just because another app has claimed
+/// the same one: then both respond.
+fn claim_shortcut(mut r: ui.app.Runner<Win, bloodcast.model.Msg>) -> bool needs { ui.WindowHost } {
+    let ok = false
+    let _ = r.with_window(.Panel) { mut w =>
+        ok = w.register_hotkey(bloodcast.view.TOGGLE_HOTKEY, KEY_SPACE, ui.Mods { opt: true })
+    }
+    ok
+}
+
+/// Puts the panel on the display with the pointer.
+fn place(mut r: ui.app.Runner<Win, bloodcast.model.Msg>, mut s: bloodcast.model.State) needs { ui.WindowHost } {
+    let display: Option<ui.DisplayMetrics> = .None
+    let _ = r.with_window(.Panel) { mut w => display = w.display_at_pointer() }
+    if display is .Some(d) {
+        let area = std.simd.f32x4.to_array(d.visible)
+        s.place(area[0], area[1], area[2], area[3])
+    } else {
+        s.phase = .Hidden
+    }
+}
+
+/// Empties the wake-up pipe, so it can fire again.
+fn drain(wake: std.os.Fd) needs { std.os.Libc } {
+    let buf: [u8; 64] = [0; 64]
+    let _ = wake.read(mut buf) catch { std.os.Errno { .. } => 0 }
+}
+
+fn collect(results: std.sync.Channel<bloodcast.worker.Outcome>, mut s: bloodcast.model.State) {
+    loop {
+        match results.try_recv() {
+            .Ok(outcome) => s.status = bloodcast.worker.describe(outcome)
+            .Err(_) => return
+        }
+    }
 }
