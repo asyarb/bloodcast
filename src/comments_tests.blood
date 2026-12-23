@@ -1,0 +1,259 @@
+namespace bloodcast.comments.tests
+
+priv const UPSTREAM_ISSUE: str = "https://github.com/anomalyco/blood/issues/"
+
+priv const FOLDERS_NOT_OURS: [str; 5] = [".git", ".blood", ".claude", "build", "previews"]
+
+priv const LICENCE_NOTICE_FILE: str = "src/emoji_table.blood"
+priv const LICENCE_NOTICE: str = "// Copyright © 1991-2026 Unicode, Inc. Unicode License v3: emoji/UNICODE-LICENSE.txt"
+
+@derive(Copy, Eq)
+priv enum Language { Blood, C, Shell, Python, Markup, Settings }
+
+@derive(Eq, Show)
+priv struct Comment { line: u64, text: str }
+
+priv fn language_of(path: str) -> Option<Language> {
+    let name = path[(std.text.rfind(path, "/") catch { std.NotFound { .. } => return language_of("./$path") }) + 1..]
+    if name == ".gitignore" || name == ".gitattributes" { return .Some(.Settings) }
+    let dot = std.text.rfind(name, ".") catch { std.NotFound { .. } => return .None }
+    match name[dot + 1..] {
+        "blood" => .Some(.Blood)
+        "m" | "mm" | "h" | "c" | "swift" | "js" | "ts" => .Some(.C)
+        "sh" | "bash" | "zsh" | "yml" | "yaml" | "toml" | "rb" => .Some(.Shell)
+        "py" => .Some(.Python)
+        "svg" | "xml" | "plist" | "html" | "entitlements" => .Some(.Markup)
+        _ => .None
+    }
+}
+
+priv fn is_word(b: u8) -> bool { (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_' || b >= 128 }
+
+priv fn is_one_of(some: [u8], b: u8) -> bool { some.any { x => x == b } }
+
+priv fn is_blank(b: u8) -> bool { b == ' ' || b == '\t' || b == '\r' }
+
+priv fn starts_at(code: [u8], at: u64, what: str) -> bool { at + what.len() <= code.len() && std.bytes.eq(code[at..at + what.len()], what) }
+
+priv fn end_of_line(code: [u8], from: u64) -> u64 {
+    let at = from
+    while at < code.len() && code[at] != '\n' { at += 1 }
+    at
+}
+
+priv fn is_first_on_its_line(code: [u8], at: u64) -> bool {
+    let before = at
+    while before > 0 && is_blank(code[before - 1]) { before -= 1 }
+    before == 0 || code[before - 1] == '\n'
+}
+
+priv struct Reader { at: u64 = 0, line: u64 = 1, found: Vec<Comment> = [] }
+
+priv fn Reader.skip_to(mut r: Reader, code: [u8], end: u64) {
+    while r.at < end && r.at < code.len() {
+        if code[r.at] == '\n' { r.line += 1 }
+        r.at += 1
+    }
+}
+
+priv fn Reader.take_comment_until(mut r: Reader, code: [u8], end: u64) {
+    while r.at < end {
+        let stop = std.num.min(end_of_line(code, r.at), end)
+        r.found.push(Comment { line: r.line, text: std.text.from_utf8_lossy(code[r.at..stop]).trim().clone() })
+        r.skip_to(code, std.num.min(stop + 1, end))
+    }
+}
+
+priv fn find_end(code: [u8], from: u64, mark: str) -> u64 {
+    let at = from
+    while at < code.len() && !starts_at(code, at, mark) { at += 1 }
+    std.num.min(at + mark.len(), code.len())
+}
+
+priv fn Reader.skip_string(mut r: Reader, code: [u8], language: Language) {
+    let start = r.at
+    let quote = code[start]
+    let raw = start > 0 && code[start - 1] == 'r' && (start == 1 || !is_word(code[start - 2]))
+    let triple = !(language is .Shell) && start + 2 < code.len() && code[start + 1] == quote && code[start + 2] == quote
+    let many_lines = triple || language is .Shell
+    r.skip_to(code, start + (if triple { 3 } else { 1 }))
+    while r.at < code.len() {
+        let b = code[r.at]
+        if b == '\n' && !many_lines { return }
+        if b == '\\' && !(raw && language is .Blood) && !(language is .Shell && quote == '\'') {
+            r.skip_to(code, r.at + 2)
+            continue
+        }
+        if language is .Blood && !raw && starts_at(code, r.at, "$$$$") {
+            r.skip_to(code, r.at + 2)
+            continue
+        }
+        if language is .Blood && !raw && starts_at(code, r.at, "$${") {
+            r.skip_to(code, r.at + 2)
+            r.read_code(code, .Blood, true)
+            continue
+        }
+        if b == quote && (!triple || (r.at + 2 < code.len() && code[r.at + 1] == quote && code[r.at + 2] == quote)) {
+            r.skip_to(code, r.at + (if triple { 3 } else { 1 }))
+            return
+        }
+        r.skip_to(code, r.at + 1)
+    }
+}
+
+priv fn here_document(code: [u8], at: u64) -> Option<str> {
+    if !starts_at(code, at, "<<") || starts_at(code, at, "<<<") || (at > 0 && code[at - 1] == '<') { return .None }
+    let from = at + 2
+    while from < code.len() && (code[from] == '-' || is_blank(code[from]) || code[from] == '\'' || code[from] == '"') { from += 1 }
+    let end = from
+    while end < code.len() && is_word(code[end]) { end += 1 }
+    if end == from || (code[from] >= '0' && code[from] <= '9') { .None } else { .Some(std.text.from_utf8_lossy(code[from..end])) }
+}
+
+priv fn Reader.skip_here_document(mut r: Reader, code: [u8], ending: str) {
+    while r.at < code.len() {
+        let end = end_of_line(code, r.at)
+        let line = std.text.from_utf8_lossy(code[r.at..end])
+        r.skip_to(code, end + 1)
+        if line.trim() == ending { return }
+    }
+}
+
+priv fn starts_comment(code: [u8], at: u64, language: Language) -> bool {
+    match language {
+        .Blood | .C => starts_at(code, at, "//")
+        .Shell => code[at] == '#' && (at == 0 || is_blank(code[at - 1]) || is_one_of("\n;&|()", code[at - 1]))
+        .Python => code[at] == '#'
+        .Settings => code[at] == '#' && is_first_on_its_line(code, at)
+        .Markup => false
+    }
+}
+
+priv fn is_docstring(code: [u8], at: u64) -> bool { (starts_at(code, at, "\"\"\"") || starts_at(code, at, "'''")) && is_first_on_its_line(code, at) }
+
+priv fn Reader.read_code(mut r: Reader, code: [u8], language: Language, in_hole: bool) {
+    let depth: u64 = 0
+    let documents: Vec<str> = []
+    while r.at < code.len() {
+        let b = code[r.at]
+        if r.at == 0 && starts_at(code, 0, "#!") && language is .Shell | .Python {
+            r.skip_to(code, end_of_line(code, 0))
+        } else if starts_comment(code, r.at, language) {
+            r.take_comment_until(code, end_of_line(code, r.at))
+        } else if language is .C && starts_at(code, r.at, "/*") {
+            r.take_comment_until(code, find_end(code, r.at + 2, "*/"))
+        } else if language is .Markup && starts_at(code, r.at, "<!--") {
+            r.take_comment_until(code, find_end(code, r.at + 4, "-->"))
+        } else if language is .Python && is_docstring(code, r.at) {
+            r.take_comment_until(code, find_end(code, r.at + 3, if b == '"' { "\"\"\"" } else { "'''" }))
+        } else if language is .Shell && b == '\\' {
+            r.skip_to(code, r.at + 2)
+        } else if !(language is .Markup | .Settings) && (b == '"' || (b == '\'' && (language is .Shell | .Python || r.at == 0 || !is_word(code[r.at - 1])))) {
+            r.skip_string(code, language)
+        } else if language is .Shell && here_document(code, r.at) is .Some(ending) {
+            documents.push(ending)
+            r.skip_to(code, r.at + 2)
+        } else if b == '\n' && !documents.is_empty() {
+            r.skip_to(code, r.at + 1)
+            for ending in documents { r.skip_here_document(code, ending) }
+            documents.clear()
+        } else {
+            if b == '{' { depth += 1 }
+            r.skip_to(code, r.at + 1)
+            if b == '}' {
+                if in_hole && depth == 0 { return }
+                depth = depth.saturating_sub(1)
+            }
+        }
+    }
+}
+
+priv fn comments(code: str, language: Language) -> Vec<Comment> {
+    let r = Reader {}
+    r.read_code(code, language, false)
+    r.found
+}
+
+priv fn starts_with_issue_number(text: str) -> bool {
+    let end: u64 = 0
+    while end < text.len() && text.byte(end) >= '0' && text.byte(end) <= '9' { end += 1 }
+    let after = text[end..]
+    end > 0 && text.byte(0) != '0' && (after.is_empty() || is_blank(after.byte(0)) || (is_one_of(".,;:)", after.byte(0)) && (after.len() == 1 || is_blank(after.byte(1)))))
+}
+
+priv fn links_upstream_issue(text: str) -> bool {
+    let parts = text.split(UPSTREAM_ISSUE)
+    for i in 1..parts.len() { if starts_with_issue_number(parts[i]) { return true } }
+    false
+}
+
+priv fn violations(path: str, code: str) -> Vec<str> {
+    let .Some(language) = language_of(path) else { return [] }
+    let out: Vec<str> = []
+    for c in comments(code, language) {
+        if links_upstream_issue(c.text) || (path == LICENCE_NOTICE_FILE && c.text == LICENCE_NOTICE) { continue }
+        out.push("$path:${c.line}: comment without an issue of Blood. Say it with a name, a type or a test, or end this line with $UPSTREAM_ISSUE<number>")
+    }
+    out
+}
+
+priv fn source_files(folder: str, mut out: Vec<str>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    for e in std.sys.Fs.list(if folder.is_empty() { "." } else { folder })? {
+        let path = if folder.is_empty() { e.name.clone() } else { "$folder/${e.name}" }
+        if e.kind is .Dir && !(FOLDERS_NOT_OURS[..].any { f => f == e.name }) { source_files(path, mut out)? }
+        if e.kind is .File && !(language_of(path) is .None) { out.push(path) }
+    }
+}
+
+priv fn lines(code: str, language: Language) -> Vec<u64> { [c.line for c in comments(code, language)] }
+
+test "a comment is found in every language of the project, with its line" {
+    assert lines("/// a\nfn f() {} // b\n    // c", .Blood) == [1, 2, 3]
+    assert lines("int a; // b\n/* c\n d */ int e; /* f */", .C) == [1, 2, 3, 3]
+    assert lines("#!/bin/bash\n# a\necho b # c\nd;# e", .Shell) == [2, 3, 4]
+    assert lines("#!/usr/bin/python\n\"\"\"a\nb\"\"\"\nc = 1  # d\ndef e():\n    '''f'''", .Python) == [2, 3, 4, 6]
+    assert lines("<svg>\n<!-- a\nb --><g/></svg>", .Markup) == [2, 3]
+    assert lines("# a\n/build/\n *.o#b", .Settings) == [1]
+}
+
+test "what looks like a comment inside a string is none, and one after a string is" {
+    assert lines("let a = \"https://a.b\" // c", .Blood) == [1]
+    assert comments("let a = \"https://a.b\"\nlet c = \"\\\" // d\"", .Blood).is_empty()
+    assert comments("let a = \"$${f(b, \"//\")}//$${if c { \"//\" } else { \"}\" }}//\"", .Blood).is_empty()
+    assert lines("let a = \"$${f(\"//\")}\" // b", .Blood) == [1]
+    assert comments("let a = r\"\\\"\nlet b = \"\"\"\n// c \" // d\n\"\"\"", .Blood).is_empty()
+    assert lines("let a = \"$$$${\" // b", .Blood) == [1]
+    assert lines("let q = '\"' // a\nlet r = '\\'' // b\nlet s = '/'", .Blood) == [1, 2]
+    assert comments("x = @\"http://a\"; y = '\"'; z = \"/* b */\";", .C).is_empty()
+    assert comments("echo \"# a\" '# b' c#d \"$${e#f}\" $$# \\# g", .Shell).is_empty()
+    assert comments("cat <<'END'\n# a 'b\nEND\n", .Shell).is_empty()
+    assert lines("cat <<END >c # a\n# b\nEND\n# d\nread <<<\"e\"\n# f", .Shell) == [1, 4, 6]
+    assert comments("a = '#'; b = r\"[\\s#]+\"; c = f\"\"\"\n# d\n\"\"\"", .Python).is_empty()
+}
+
+test "only a link to one issue of Blood allows a comment" {
+    for good in ["// a hint has no colour: https://github.com/anomalyco/blood/issues/533", "// see https://github.com/anomalyco/blood/issues/533, again", "// https://github.com/anomalyco/blood/issues/7."] {
+        assert violations("src/a.blood", good).is_empty()
+    }
+    for bad in [
+        "// a hint has no colour", "// https://example.com/issues/533", "// https://github.com/anomalyco/blood", "// https://github.com/anomalyco/blood/issues/"
+        "// https://github.com/anomalyco/blood/issues/new", "// https://github.com/anomalyco/blood/issues/0", "// https://github.com/anomalyco/blood/issues/53x"
+        "// https://github.com/anomalyco/blood/issues?q=533", "// https://github.com/anomalyco/blood/pull/533", "// https://github.com/asyarb/bloodcast/issues/1"
+        "// http://github.com/anomalyco/blood/issues/533", "// anomalyco/blood#533"
+    ] {
+        assert violations("src/a.blood", bad).len() == 1
+    }
+    assert violations("src/a.blood", "// one line explains\n// https://github.com/anomalyco/blood/issues/533").len() == 1
+}
+
+test "a violation says where it is and what to do" {
+    let said = violations("src/shim_mac.m", "int a;\n// b")
+    assert said.len() == 1
+    assert said[0].starts_with("src/shim_mac.m:2: comment without an issue of Blood. Say it with a name, a type or a test")
+}
+
+test "the licence notice is allowed only where it belongs, word for word" {
+    assert violations(LICENCE_NOTICE_FILE, LICENCE_NOTICE).is_empty()
+    assert violations("src/emoji.blood", LICENCE_NOTICE).len() == 1
+    assert violations(LICENCE_NOTICE_FILE, "$LICENCE_NOTICE And more.").len() == 1
+}
