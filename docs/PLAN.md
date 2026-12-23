@@ -1,0 +1,228 @@
+# Bloodcast implementation plan
+
+A small, fast macOS launcher written in Blood. Press Cmd+Space, type, press Enter.
+
+## Scope
+
+**In v1**
+
+- One search box for apps, folders, files, emoji and symbols, with web search as the fallback.
+- Ranking that learns from what you pick.
+- Clipboard history for text and links.
+- A settings window: shortcut, search engine, launch at login, excluded folders,
+  clipboard history.
+
+**Not in v1:** AI features, service integrations, extensions, images or files in clipboard
+history, window management, calculator, file-content search, and automatic updates.
+
+### Decisions
+
+| Question | Decision |
+|---|---|
+| File scope | Home folder, minus `~/Library`, hidden items, and dependency or build folders |
+| Emoji and symbols | Enter copies to the clipboard, so no Accessibility permission is needed |
+| Before typing | Show the most-used items |
+| Web search | Google by default, changeable in settings, opened in the default browser |
+| Clipboard history | Text and links; its own list, not mixed into the main results; Enter copies the item back |
+
+## How it works
+
+Bloodcast is one background process with no Dock icon. Its window is created once at launch, then shown
+and hidden, so opening it never waits for startup. Every search runs against memory. Disk and process
+work happens on background workers.
+
+```text
+shortcut -> show panel -> type -> search all sources -> rank -> draw
+                                       ^                 ^
+        app list, file index, emoji ---+                 +--- usage history
+        (kept current in the background)                      (updated on Enter)
+```
+
+### What Blood already provides
+
+Checked against the Blood 0.0.19 signatures and macOS source, but not yet run:
+
+| Need | Provided by |
+|---|---|
+| Floating panel that takes typing without activating the app, on every Space | `ui.app` `WindowKind.FloatingPanel` |
+| Global shortcut, with no Accessibility permission | `ui.Window.register_hotkey` (Carbon) |
+| Hiding the Dock icon | `ui.Window.set_dock_icon_visible` |
+| App and file icons (loaded off the main thread), and emoji | `ui.View.icon` with `IconKind.File` and `.Emoji` |
+| Native glass background | `ui.Window.set_glass` |
+| Fuzzy matching with no allocation per candidate | `fuzzy.Matcher` |
+| Folder scanning and change events | `walk`, `watch` (FSEvents) |
+| Opening web searches in the default browser | `ui.desktop.open_url` |
+
+`ui.desktop.open_url` accepts only `http`, `https` and `mailto`. Apps, files and folders are opened by
+running `/usr/bin/open <path>` with the path as a single argument, never through a shell.
+
+One small Objective-C shim is needed, for clipboard history: Blood can read and write clipboard text, but
+cannot report the change counter, the privacy markers or the permission state. Any other gap found in
+milestone 0 goes in the same file.
+
+### Code layout
+
+| File | Job |
+|---|---|
+| `main.blood` | Startup, wiring services, event loop |
+| `model.blood` | `Item`, `ItemKind`, `Action`, app state, messages |
+| `search.blood` | Runs a query over every source and merges results |
+| `rank.blood` | Scoring; pure functions |
+| `history.blood` | Usage counts and learned search terms; load and save |
+| `apps.blood` | Finds installed apps |
+| `files.blood` | Builds, saves and updates the file index |
+| `emoji.blood` | Emoji and symbol table with keywords |
+| `clipboard.blood` | Clipboard history: what to keep, limits, load and save |
+| `clipboard_mac.m` | The shim: change counter, privacy markers, permission state |
+| `web.blood` | Search engine URL templates and query encoding |
+| `actions.blood` | Open, reveal, copy, search the web |
+| `settings.blood` | Settings data; load and save |
+| `view.blood`, `settings_view.blood` | Drawing |
+
+Search, ranking, usage history, clipboard rules and URL building do no I/O, so they can be tested without a window.
+
+### Sources
+
+- **Apps:** `/Applications`, `/System/Applications`, `~/Applications` and Finder, refreshed when those
+  folders change.
+- **Files and folders:** an in-memory index of about 180,000 entries on this Mac. It is saved to disk so
+  search works immediately after launch, then checked against the disk in the background. File results
+  start at two characters.
+- **Emoji and symbols:** a table built into the app from Unicode's published names and keywords.
+- **Web:** always the last row, `Search Google for "..."`. It becomes the first row when nothing matches.
+
+The index is our own because Spotlight queries were too slow for every keystroke: 0.17 s by name and
+1.16 s for a substring under home. A full scan of the same folders took 0.5 s with warm caches and about
+5 s on the first run, and only happens in the background.
+
+### Clipboard history
+
+Type `clipboard` and press Enter, or press Cmd+Shift+V anywhere, to open the list: newest first, and
+searchable as you type. Clipboard text stays out of the main results so private text does not appear
+while you look for an app.
+
+- **Noticing copies:** macOS sends no event when the clipboard changes, so Bloodcast compares a change
+  counter twice a second. It reads the contents only when the counter moves. This is the app's only
+  polling, and it stops when the feature is off.
+- **Permission:** since macOS 15.4, reading the clipboard in the background makes macOS ask first.
+  Clipboard history needs Bloodcast set to always allow in System Settings. The feature stays off until
+  you turn it on, and turning it on explains this. Everything else works without it.
+- **What is skipped:** anything the copying app marks as concealed, transient or auto-generated, which is
+  how many password managers flag passwords. An app that does not mark its copies will be recorded.
+- **Limits:** 500 items or 30 days, whichever comes first, and 100 KB per item. Copying the same text
+  again moves it to the top.
+- **Control:** delete one item, clear everything, or turn it off from settings.
+
+### Ranking
+
+Each result is scored on three things, strongest first:
+
+1. **Learned term.** Picking a result records the query against it. If you type `ff` and pick Firefox,
+   `ff` puts Firefox first from then on. The same pick gives a smaller boost to the shorter queries
+   leading up to it.
+2. **Text match.** Exact name, then prefix, then initials or word start, then fuzzy.
+3. **Habit.** How often and how recently you used it, with older uses fading out.
+
+Kinds get a small starting bias: apps, then folders, files, emoji. Habit can overcome it. Typing `:`
+first limits results to emoji.
+
+Rules the tests must hold:
+
+- One pick is enough to teach a new term.
+- One stray pick does not displace a term used many times; repeated new picks do.
+- Habit alone cannot lift an item that does not match the query.
+- Items that no longer exist are never shown.
+- Equal scores always come out in the same order.
+
+### Keys
+
+| Key | Action |
+|---|---|
+| Cmd+Space | Show or hide |
+| Up / Down | Move the selection |
+| Enter | Open, copy or search |
+| Cmd+Enter | Reveal in Finder (files, folders, apps) |
+| Esc | Clear the text, then hide |
+| Cmd+Shift+V | Open clipboard history |
+| Cmd+Backspace | Delete the selected clipboard item |
+| Cmd+, | Settings |
+
+Clicking elsewhere hides the panel. The query is cleared each time it opens.
+
+### Data and privacy
+
+Settings, usage history, clipboard history and the index live in `~/Library/Application Support/Bloodcast/`. Files are replaced
+atomically, and an unreadable file is set aside and rebuilt instead of crashing the app. Nothing leaves
+the Mac except a web search you choose to run.
+
+Clipboard history is stored unencrypted, readable only by your macOS user account. Other programs running
+as you could read it.
+
+## Speed targets
+
+Targets, not measurements. Milestone 0 gives the first real numbers, on this M2.
+
+| Measure | Target |
+|---|---|
+| Shortcut to visible panel | under 50 ms |
+| Keystroke to ranked results, all sources | under 8 ms |
+| CPU while hidden | about 0%, including the clipboard check |
+| Memory with the full index | under 150 MB |
+
+## Milestones
+
+Each one ends with `blood check`, `blood lint` and `blood test` passing, and a build you can try.
+
+**0. Prove the platform.** A throwaway panel with a text field, on Option+Space.
+Done when all of these have been seen working, or have a chosen workaround:
+- The shortcut fires while the panel is hidden and another app, including a full-screen one, is in front.
+- The panel takes typing, and hiding it returns focus to the previous app.
+- The panel appears on the display with the pointer.
+- The Dock icon stays hidden, including during launch.
+- A background worker can wake the window with results.
+- Opening time, idle CPU and base memory are recorded.
+
+**1. App launcher.** App list, fuzzy search, icons, keyboard control, launch on Enter.
+Done when it can launch any installed app.
+
+**2. Learning.** Ranking, history, learned terms, most-used list.
+Done when the ranking rules above pass as tests and `ff` survives a restart.
+
+**3. Files and folders.** Scan, saved index, live updates, exclusions, open and reveal.
+Done when a new file is findable within a couple of seconds and the 8 ms target holds on the real index.
+
+**4. Emoji, symbols and web search.**
+Done when emoji are found by keyword and copied, and web queries with spaces, `&` and non-English text
+open correctly.
+
+**5. Clipboard history.** Shim, recording, list, search, delete and clear, permission prompt.
+Done when copies from other apps appear, marked passwords do not, the limits hold, and idle CPU is still
+about 0%.
+
+**6. Settings and daily use.** Settings window, `Bloodcast.app` bundle with an icon, launch at login,
+first-run check that Cmd+Space is free, switch from Option+Space to Cmd+Space.
+Done when it has replaced Spotlight's shortcut and starts at login.
+
+Learning comes before files because it shapes the item model, and it is what makes daily use pleasant.
+
+## Risks
+
+| Risk | Plan |
+|---|---|
+| **Blood is pre-alpha**, and updates may break the code | Pin the compiler version and update deliberately |
+| **Shortcut or focus behaves differently than the source suggests** | Milestone 0 tests it first; drop from `ui.app.Runner` to the lower-level `ui.Window` loop, or add a small shim |
+| **Dock icon flashes at launch**, because `ui` starts as a normal app before hiding the icon | Check in milestone 0; shim if visible |
+| **Cmd+Space belongs to Spotlight** on this Mac today | You turn it off in System Settings > Keyboard > Keyboard Shortcuts > Spotlight at milestone 6; Option+Space until then |
+| **macOS asks for access** to Desktop, Documents and Downloads, and may ask again after each rebuild, since this Mac has no code-signing identity | Create a local signing certificate at milestone 3, with your approval; skip folders you decline |
+| **Clipboard permission is refused, or macOS keeps asking** | Check the permission state before reading, never read while it is denied, and show how to fix it in settings |
+| **Cmd+Shift+V already pastes without formatting** in some apps, and a global shortcut would override it | Make the shortcut changeable, and possible to turn off |
+| **Matching 180,000 names per keystroke is too slow** | Benchmark at milestone 3; narrow the previous results as you type, and split work across cores |
+
+## Testing
+
+- **Unit tests:** ranking, usage history, clipboard rules and limits, URL encoding, exclusions, damaged
+  data files.
+- **In-memory file system:** app discovery and index scanning.
+- **Headless UI tests:** typing, selection, Enter and Esc.
+- **Benchmarks:** query time on a synthetic 200,000-entry index.
+- **By hand:** shortcut, focus, multiple displays, full-screen apps.
