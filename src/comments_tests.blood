@@ -257,3 +257,15 @@ test "the licence notice is allowed only where it belongs, word for word" {
     assert violations("src/emoji.blood", LICENCE_NOTICE).len() == 1
     assert violations(LICENCE_NOTICE_FILE, "$LICENCE_NOTICE And more.").len() == 1
 }
+
+test "no file of the project has a comment that is not allowed" {
+    provide { std.sys.Host } {
+        let files: Vec<str> = []
+        source_files("", mut files)?
+        assert files.contains("src/main.blood") && files.contains("src/shim_mac.m") && files.contains("build-app.sh") && files.contains("package.blood")
+        let found: Vec<str> = []
+        for path in files { found.append_move(violations(path, std.sys.Fs.read_text(path)?)) }
+        for problem in found { std.sys.Stdio.eprintln(problem) }
+        assert found.is_empty()
+    }
+}
