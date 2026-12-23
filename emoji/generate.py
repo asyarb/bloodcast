@@ -1,12 +1,4 @@
 #!/usr/bin/env python3
-"""Writes src/emoji_table.blood: every emoji and symbol Bloodcast offers, with its name and search words.
-
-    python3 emoji/generate.py FOLDER
-
-FOLDER holds the files listed in SOURCES, from the addresses in README.md. Names of symbols come from the Unicode
-Character Database inside Python. Characters this Mac cannot draw are left out, so run it on the macOS version the app
-is for.
-"""
 import ctypes
 import hashlib
 import json
@@ -27,21 +19,19 @@ SOURCES = {
     "annotationsDerived.json": "7aad034f689cb6553f8d7366bfee8c4ea2818c7776907bc5118aab575223dea3",
 }
 
-# Everyday emoji, put first by hand because equally good matches keep the order of the table. Without this, "laugh" would
-# bring up three grinning faces before 😂. The rest follow in Unicode's order.
-FIRST = ["😊", "😂", "❤️", "👍", "😭", "🙏", "😍", "🎉", "🔥"]
+EVERYDAY_EMOJI_THAT_WIN_TIES = ["😊", "😂", "❤️", "👍", "😭", "🙏", "😍", "🎉", "🔥"]
 
-SYMBOL_BLOCKS = [
-    (0x2190, 0x21FF),  # arrows
-    (0x27F5, 0x27FF),  # long arrows
-    (0x2200, 0x22FF),  # mathematical operators
-    (0x20A0, 0x20CF),  # currency
-    (0x25A0, 0x25FF),  # geometric shapes
-    (0x2070, 0x209C),  # superscripts and subscripts
-    (0x2150, 0x215E),  # fractions
-    (0x0391, 0x03C9),  # Greek
-]
-SYMBOLS = (
+SYMBOL_BLOCKS = {
+    "arrows": (0x2190, 0x21FF),
+    "long arrows": (0x27F5, 0x27FF),
+    "mathematical operators": (0x2200, 0x22FF),
+    "currency": (0x20A0, 0x20CF),
+    "geometric shapes": (0x25A0, 0x25FF),
+    "superscripts and subscripts": (0x2070, 0x209C),
+    "fractions": (0x2150, 0x215E),
+    "Greek": (0x0391, 0x03C9),
+}
+HANDPICKED_SYMBOLS_THAT_WIN_TIES = (
     "–—―‐‑‘’‚“”„‹›«»…•·‣†‡§¶¡¿‽⁂′″‴‰‱№©®™℠ªº¦"
     "¢£¤¥ƒ"
     "±×÷¬°µ¹²³¼½¾⁄⟨⟩⌈⌉⌊⌋ℂℕℙℚℝℤℵℏℓℯℹ℃℉Ω℮ϑϕϖϵ"
@@ -49,8 +39,7 @@ SYMBOLS = (
     "✓✔✕✖✗✘☐☑☒★☆✦✧✱❤♡♠♣♥♦♤♧♢♩♪♫♬♭♮♯☀☁☂☃☎☮☯☠☢☣♀♂⚠⚡☞☜"
 )
 
-# Better names and extra words where Unicode's own say what a character looks like and not what it is for.
-RENAMED = {
+NAMED_FOR_THEIR_USE_NOT_THEIR_LOOKS = {
     "⌘": ("Command key", "cmd place of interest sign looped square"),
     "⌥": ("Option key", "alt opt"),
     "⇧": ("Shift key", "upwards white arrow"),
@@ -69,7 +58,7 @@ RENAMED = {
     "⇟": ("Page down key", "downwards arrow with double stroke"),
     "⎇": ("Alternative key", "alt"),
 }
-EXTRA = {
+WORDS_FOR_THEIR_USE = {
     "–": "minus range", "—": "long", "…": "dots", "•": "dot list", "·": "interpunct", "‐": "dash", "‑": "non breaking",
     "‘": "open curly smart", "’": "close curly smart apostrophe", "“": "open curly smart quotes",
     "”": "close curly smart quotes", "«": "guillemet quotes", "»": "guillemet quotes", "‹": "guillemet", "›": "guillemet",
@@ -83,6 +72,10 @@ EXTRA = {
     "²": "squared", "³": "cubed", "µ": "mu micro", "Ω": "omega", "℃": "celsius", "℉": "fahrenheit", "€": "eur",
     "£": "gbp", "¥": "jpy yuan", "₹": "inr", "₽": "rub", "₩": "krw", "₿": "btc", "∞": "forever",
 }
+
+
+SYSTEM_FONT = 2
+DELETED_GLYPH = 0xFFFF
 
 
 class Range(ctypes.Structure):
@@ -116,7 +109,7 @@ class Drawing:
             fn.restype, fn.argtypes = result, args
         self.font_key = c_void_p.in_dll(self.ct, "kCTFontAttributeName")
         self.emoji_font = self.ct.CTFontCreateWithName(self.string("AppleColorEmoji"), 32.0, None)
-        self.text_font = self.ct.CTFontCreateUIFontForLanguage(2, 24.0, None)  # the system font
+        self.text_font = self.ct.CTFontCreateUIFontForLanguage(SYSTEM_FONT, 24.0, None)
 
     def string(self, text):
         return self.cf.CFStringCreateWithCString(None, text.encode(), 0x08000100)
@@ -146,11 +139,10 @@ class Drawing:
         return found
 
     def as_emoji(self, text):
-        """An emoji this Mac does not know falls apart into its joined parts, or is an empty glyph. Couples are drawn as
-        two halves, which is still fewer than their parts."""
-        found = [g for g in self.glyphs(text, self.emoji_font) if g[1] != 0xFFFF]
-        most = max(1, text.count(JOINER))
-        return 0 < len(found) <= most and all(name.startswith("AppleColorEmoji") and glyph for name, glyph in found)
+        found = [g for g in self.glyphs(text, self.emoji_font) if g[1] != DELETED_GLYPH]
+        joined_parts = text.count(JOINER) + 1
+        fell_apart = len(found) > 1 and len(found) >= joined_parts
+        return bool(found) and not fell_apart and all(name.startswith("AppleColorEmoji") and glyph for name, glyph in found)
 
     def as_text(self, text):
         found = self.glyphs(text, self.text_font)
@@ -176,9 +168,16 @@ def keywords(folder):
     return found
 
 
+def without_accents(name):
+    return "".join(c for c in unicodedata.normalize("NFD", name) if ord(c) < 128)
+
+
+def country_code(flag):
+    return "".join(chr(ord(c) - 0x1F1E6 + ord("a")) for c in flag if 0x1F1E6 <= ord(c) <= 0x1F1FF)
+
+
 def emoji(folder, drawing, known):
     for line in read(folder, "emoji-test.txt").splitlines():
-        # Such as: 1F600 ; fully-qualified # 😀 E1.0 grinning face
         if "; fully-qualified" not in line:
             continue
         codes, _, comment = line.partition(";")
@@ -188,19 +187,16 @@ def emoji(folder, drawing, known):
         name = comment.split("#", 1)[1].split(None, 2)[2]
         words = list(known.get(text.replace(EMOJI_STYLE, ""), []))
         if name.startswith("flag: "):
-            # People may type a country without its accents, or its code.
-            words.append("".join(c for c in unicodedata.normalize("NFD", name) if ord(c) < 128))
-            words += ["".join(chr(ord(c) - 0x1F1E6 + ord("a")) for c in text if 0x1F1E6 <= ord(c) <= 0x1F1FF)]
+            words += [without_accents(name), country_code(text)]
         yield text, name, " ".join(words)
 
 
 def symbols(drawing, taken, known):
-    listed = [chr(code) for first, last in SYMBOL_BLOCKS for code in range(first, last + 1)]
-    # The handpicked ones come first, since equally good matches keep the order of the table.
-    for char in dict.fromkeys([*SYMBOLS, *listed]):
+    listed = [chr(code) for first, last in SYMBOL_BLOCKS.values() for code in range(first, last + 1)]
+    for char in dict.fromkeys([*HANDPICKED_SYMBOLS_THAT_WIN_TIES, *listed]):
         if char in taken or unicodedata.category(char) in ("Cn", "Mn") or not drawing.as_text(char):
             continue
-        name, words = RENAMED.get(char) or (plain(unicodedata.name(char)), EXTRA.get(char, ""))
+        name, words = NAMED_FOR_THEIR_USE_NOT_THEIR_LOOKS.get(char) or (plain(unicodedata.name(char)), WORDS_FOR_THEIR_USE.get(char, ""))
         yield char, name, " ".join([words, *known.get(char, [])])
 
 
@@ -215,26 +211,22 @@ def lines(kind, entries):
 
 def main():
     if len(sys.argv) != 2:
-        sys.exit(__doc__)
+        sys.exit(f"usage: python3 emoji/generate.py <folder with {', '.join(SOURCES)}>")
     folder = pathlib.Path(sys.argv[1])
     drawing = Drawing()
     known = keywords(folder)
     pictures = list(emoji(folder, drawing, known))
-    assert set(FIRST) <= {text for text, *_ in pictures}
-    pictures.sort(key=lambda entry: FIRST.index(entry[0]) if entry[0] in FIRST else len(FIRST))
+    everyday = EVERYDAY_EMOJI_THAT_WIN_TIES
+    assert set(everyday) <= {text for text, *_ in pictures}
+    pictures.sort(key=lambda entry: everyday.index(entry[0]) if entry[0] in everyday else len(everyday))
     rows = [*lines("e", pictures), *lines("s", symbols(drawing, {text for text, *_ in pictures}, known))]
     assert len({row.split("\t")[1] for row in rows}) == len(rows), "a character is listed twice"
     text = "\n".join(rows)
     (ROOT / "src" / "emoji_table.blood").write_text(
-        f"""/// Every emoji and symbol, made by `emoji/generate.py` from Emoji 18.0, CLDR 49.0.0 and Unicode
-/// {unicodedata.unidata_version}. Do not edit.
-///
-/// Copyright © 1991-2026 Unicode, Inc. Names and keywords are used under the Unicode License v3; see `emoji/README.md`.
+        f"""// Copyright © 1991-2026 Unicode, Inc. Unicode License v3: emoji/UNICODE-LICENSE.txt
 namespace bloodcast.emoji
 
-/// One line each: `e` for emoji or `s` for symbol, the character, its name, and more words to find it by, with tabs
-/// in between.
-const TABLE: str = \"\"\"
+const GENERATED_KIND_TEXT_NAME_WORDS: str = \"\"\"
 {text}
 \"\"\"
 """

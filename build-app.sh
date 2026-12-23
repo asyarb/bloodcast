@@ -61,11 +61,11 @@ cat >"$app/Contents/Info.plist" <<PLIST
 PLIST
 plutil -lint -s "$app/Contents/Info.plist"
 
-# Always with the hardened runtime, so that a build of your own behaves like a released one.
+same_as_a_release=(--options runtime)
 identity=${BLOODCAST_IDENTITY:--}
 timestamp=--timestamp
 [ "$identity" != - ] || timestamp=--timestamp=none
-codesign --force --options runtime "$timestamp" --sign "$identity" --identifier com.asyarb.bloodcast "$app"
+codesign --force "${same_as_a_release[@]}" "$timestamp" --sign "$identity" --identifier com.asyarb.bloodcast "$app"
 codesign --verify --strict "$app"
 
 rm -rf build/Bloodcast.app

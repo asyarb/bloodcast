@@ -1,14 +1,4 @@
 #!/bin/bash
-# Makes the download for a release: build/Bloodcast-<version>.zip and its SHA-256 checksum. Publishes nothing.
-#
-# Needs a clean, committed checkout, a full Xcode 26 or later, and two settings:
-#   BLOODCAST_IDENTITY        name or hash of a "Developer ID Application" certificate in the keychain
-#   BLOODCAST_NOTARY_PROFILE  name under which `xcrun notarytool store-credentials` saved a login
-#
-# The app is sent to Apple's notary service. Everything is written to build/, which Git ignores.
-#
-# The download is a zip because Finder opens it without an extra step, and the app inside carries Apple's ticket. A disk
-# image would have to be signed, notarized and stapled as well.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -26,8 +16,7 @@ require_clean() {
     [ -z "$changes" ] || { echo "$changes" >&2; fail "$1"; }
 }
 
-# Stops unless the app is one that macOS opens after a download, also without a connection to Apple.
-check_app() {
+require_that_macos_opens_it_after_a_download_even_offline() {
     local seen
     codesign --verify --strict --deep "$1" || fail "the signature of $1 is not valid"
     xcrun stapler validate -q "$1" || fail "$1 does not carry Apple's ticket"
@@ -75,13 +64,13 @@ echo "Accepted, submission $id"
 
 step "Attaching Apple's ticket"
 xcrun stapler staple -q "$app" || fail "could not attach the ticket"
-check_app "$app"
+require_that_macos_opens_it_after_a_download_even_offline "$app"
 
 step "Packing and checking the download"
 ditto -c -k --keepParent "$app" "$work/$name"
 mkdir "$work/unpacked"
 ditto -x -k "$work/$name" "$work/unpacked"
-check_app "$work/unpacked/Bloodcast.app"
+require_that_macos_opens_it_after_a_download_even_offline "$work/unpacked/Bloodcast.app"
 (cd "$work" && shasum -a 256 "$name" >"$name.sha256")
 mv "$work/$name" "$work/$name.sha256" build/
 
