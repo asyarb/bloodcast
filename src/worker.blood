@@ -5,35 +5,27 @@ pub enum Job {
     LoadHistory
     Perform { action: bloodcast.model.Action, item: bloodcast.model.Item, query: str }
     Forget
-    /// Saves a pick that the main loop has carried out, and learned from, itself.
-    Save { pick: bloodcast.history.Pick }
+    SaveLearnedPick { pick: bloodcast.history.Pick }
 }
 
 pub enum Outcome {
     Apps { items: Vec<bloodcast.model.Item> }
     Files { index: bloodcast.index.Index }
     FilesChanged { change: bloodcast.index.Change }
-    /// The history saved by earlier runs. Sent once, before any `Picked`.
     History { history: bloodcast.history.History }
     Picked { pick: bloodcast.history.Pick }
     Saved { count: u64 }
-    /// The folders that macOS or their permissions keep Bloodcast out of. Sent after each full look at the disk.
     Refused { names: Vec<str> }
     Clips { clips: bloodcast.clipboard.Clips }
     Copied { epoch: u64, text: str, at: u64 }
-    /// What macOS lets Bloodcast do with the clipboard. Sent when watching starts, and when it changes.
     Access { access: bloodcast.clipboard.Access }
-    /// Whether copies can be saved. Sent when that changes.
     Saving { works: bool }
     Failed { message: str }
 }
 
-/// The workers' own copy of the history, which is the one that gets saved. The main loop has another to rank
-/// with, kept the same by recording the same picks.
 pub struct Store { pub dir: str, pub history: Option<bloodcast.history.History> = .None }
 
-/// Installing an app changes many files; this gathers them into one rescan.
-const SETTLE_MS: u64 = 300
+const GATHER_ONE_INSTALL_MS: u64 = 300
 
 pub fn run(
     jobs: std.sync.Channel<Job>,
@@ -53,8 +45,8 @@ pub fn run(
             .Perform { action, item, query } => match bloodcast.actions.perform(action, item) {
                 .Some(message) => .Some(.Failed { message: message.clone() })
                 .None => {
-                    // What was searched for is private, and a row that is always last has no use for a history.
-                    if item.kind is .Web {
+                    let is_private = item.kind is .Web
+                    if is_private {
                         .None
                     } else {
                         let pick = bloodcast.history.Pick { query: query.clone(), id: item.path.clone(), at: now() }
@@ -67,7 +59,7 @@ pub fn run(
                 let gone = store.with { mut s => forget(mut s) }
                 if gone { .None } else { .Some(.Failed { message: "Could not delete the usage history from the disk." }) }
             }
-            .Save { pick } => {
+            .SaveLearnedPick { pick } => {
                 store.with { mut s => remember(mut s, pick, results, wake) }
                 .None
             }
@@ -87,7 +79,6 @@ priv fn ensure_loaded(mut s: Store, results: std.sync.Channel<Outcome>, wake: st
     s.history = .Some(history)
 }
 
-/// Saves the pick. Runs under the store's lock, which keeps two picks from overwriting each other.
 priv fn remember(
     mut s: Store,
     pick: bloodcast.history.Pick,
@@ -97,7 +88,6 @@ priv fn remember(
     ensure_loaded(mut s, results, wake)
     let h = std.mem.replace(mut s.history, .None) ?? bloodcast.history.History {}
     h.record(pick)
-    // The pick still counts until the app quits, and the next one tries to save both.
     bloodcast.history.save(h, s.dir) catch {
         std.sys.IoError { path, .. } => std.sys.Stdio.eprintln("bloodcast: could not save history to $path")
     }
@@ -114,7 +104,7 @@ pub fn watch_apps(
     wake: std.os.Fd,
     home: str,
 ) needs { std.sys.Fs, std.sys.Clock, std.os.Libc, bloodcast.mac.Names } {
-    let config = watch.Config { ignore: [], coalesce_ms: SETTLE_MS, gitignore: false }
+    let config = watch.Config { ignore: [], coalesce_ms: GATHER_ONE_INSTALL_MS, gitignore: false }
     let w = watch.Watch.open(move config) catch {
         std.sys.IoError { .. } => {
             let _ = deliver(results, wake, scan_apps(home))
@@ -126,29 +116,28 @@ pub fn watch_apps(
     let lost: Vec<watch.Overflow> = []
     let stale = true
     loop {
-        // Attached before scanning, so no change can fall in between. Attaching again is free, and picks
-        // up a folder that was missing before.
-        for root in bloodcast.apps.roots(home) { let _ = w.attach(root) }
-        if stale && !deliver(results, wake, scan_apps(home)) { return }
+        attach_new_and_known_folders(mut w, home)
+        let scanned_after_attaching: Option<Outcome> = if stale { .Some(scan_apps(home)) } else { .None }
+        if move scanned_after_attaching is .Some(apps) {
+            if !deliver(results, wake, move apps) { return }
+        }
         events.clear()
         lost.clear()
         let _ = w.next_batch(mut events, std.u64.MAX) catch { std.sys.IoError { .. } => return }
-        // macOS dropped some events, or a folder was moved: anything may have changed.
-        stale = w.take_overflow(mut lost) > 0
+        let anything_may_have_changed = w.take_overflow(mut lost) > 0
+        stale = anything_may_have_changed
         for e in events { stale = stale || bloodcast.apps.affects_list(e.path) }
     }
 }
 
-/// What the file index has to leave out from now on. Set by the main loop, which then calls `watch_wake`.
+fn attach_new_and_known_folders(mut w: watch.Watch, home: str) needs { std.sys.Fs } {
+    for root in bloodcast.apps.roots(home) { let _ = w.attach(root) }
+}
+
 pub struct Wishes { pub rules: Option<bloodcast.files.Rules> = .None }
 
 fn Wishes.take(mut w: Wishes) -> Option<bloodcast.files.Rules> { std.mem.replace(mut w.rules, .None) }
 
-/// Keeps the file index up to date: the saved one first, then a full look at the disk, then whatever changes. Sleeps
-/// in between, and never returns while watching works.
-///
-/// Like the history, the index exists twice, here and in the main loop, and both copies get the same changes. So
-/// typing never waits for the disk.
 pub fn watch_files(
     results: std.sync.Channel<Outcome>,
     wake: std.os.Fd,
@@ -158,17 +147,16 @@ pub fn watch_files(
 ) needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.os.Libc, std.tasks.Tasks, bloodcast.mac.Disk } {
     let root = std.sys.Fs.resolve(home) catch { std.sys.IoError { .. } => return }
     let rules = wishes.with { mut w => w.take() } ?? bloodcast.files.Rules.standard()
-    // Watching starts before scanning, so no change can fall in between.
-    let watching = bloodcast.mac.Disk.watch_start(root) == 1
+    let watching_since_before_scan = bloodcast.mac.Disk.watch_start_once(root) == 1
     let ix = bloodcast.index.Index.empty()
     if bloodcast.files.load(dir, root, rules) is .Some(saved) {
         if !deliver(results, wake, .Files { index: saved.clone() }) { return }
         ix = bloodcast.files.scan(root, rules, [])
         if !deliver(results, wake, .Files { index: ix.clone() }) { return }
     } else {
-        ix = bloodcast.files.scan(root, rules, bloodcast.files.GUARDED)
+        ix = bloodcast.files.scan(root, rules, bloodcast.files.MACOS_ASKS_BEFORE_OPENING)
         if !deliver(results, wake, .Files { index: ix.clone() }) { return }
-        for name in bloodcast.files.GUARDED {
+        for name in bloodcast.files.MACOS_ASKS_BEFORE_OPENING {
             let folder = bloodcast.files.Changed { path: std.path.join(root, name), below: false }
             if !deliver(results, wake, .FilesChanged { change: bloodcast.files.sync(mut ix, [folder], rules) }) { return }
         }
@@ -177,9 +165,9 @@ pub fn watch_files(
     save_files(ix, dir, rules)
     let saved_at = std.sys.Clock.now()
     let unsaved = false
-    let records = std.bytes.Bytes.zeroed(65536)
-    while watching {
-        let len = bloodcast.mac.Disk.watch_next(mut records.slice_mut(0, 65536))
+    let records = std.bytes.Bytes.zeroed(CHANGES_SIZE)
+    while watching_since_before_scan {
+        let len = bloodcast.mac.Disk.watch_next(mut records.slice_mut(0, CHANGES_SIZE))
         let started = std.sys.Clock.now()
         let changed = bloodcast.files.read_changed(records.view_of()[..len])
         if (wishes.with { mut w => w.take() }) is .Some(wanted) {
@@ -192,8 +180,8 @@ pub fn watch_files(
             unsaved = false
             continue
         }
-        if (changed.any { c => c.below && c.path == root }) {
-            // Too much happened to keep track of.
+        let lost_track = changed.any { c => c.below && c.path == root }
+        if lost_track {
             ix = bloodcast.files.scan(root, rules, [])
             if !deliver(results, wake, .Files { index: ix.clone() }) { return }
             unsaved = true
@@ -213,20 +201,21 @@ pub fn watch_files(
             saved_at = std.sys.Clock.now()
             unsaved = false
         }
-        // A long build changes files all the time. Resting in proportion keeps this thread below a tenth of one
-        // core. The shortest rest gathers many small changes into one, since each also costs the main loop a turn.
-        let took = std.num.min(std.sys.Clock.now() - started, LONGEST_WORK_NS)
-        std.sys.Clock.sleep(std.time.nanos(std.num.max(took * REST, SHORTEST_REST_NS)))
+        std.sys.Clock.sleep(std.time.nanos(rest_after(std.sys.Clock.now() - started)))
     }
 }
 
-/// The index can be made again, so it need not be saved after every change. An old one is only used until the check
-/// that follows each launch.
-const SAVE_EVERY_NS: u64 = 600000000000
-const REST: u64 = 10
-const SHORTEST_REST_NS: u64 = 300000000
-/// Rest for at most five seconds.
-const LONGEST_WORK_NS: u64 = 500000000
+const CHANGES_SIZE: u64 = 65536
+const SECOND_NS: u64 = 1000000000
+const SAVE_EVERY_NS: u64 = 10 * 60 * SECOND_NS
+const REST_PER_WORK: u64 = 10
+const GATHER_SMALL_CHANGES_NS: u64 = 3 * SECOND_NS / 10
+const LONGEST_REST_NS: u64 = 5 * SECOND_NS
+
+pub fn rest_after(work_ns: u64) -> u64 {
+    if work_ns >= LONGEST_REST_NS / REST_PER_WORK { return LONGEST_REST_NS }
+    std.num.max(work_ns * REST_PER_WORK, GATHER_SMALL_CHANGES_NS)
+}
 
 fn save_files(ix: bloodcast.index.Index, dir: str, rules: bloodcast.files.Rules) needs { std.sys.Fs, std.sys.Stdio } {
     bloodcast.files.save(ix, dir, rules) catch {
@@ -238,7 +227,7 @@ fn scan_apps(home: str) -> Outcome needs { std.sys.Fs, bloodcast.mac.Names } {
     let items = bloodcast.apps.scan(home)
     for item in mut items {
         let buf: [u8; 512] = [0; 512]
-        let len = bloodcast.mac.Names.display_name(item.path, mut buf)
+        let len = bloodcast.mac.Names.finder_name(item.path, mut buf)
         let shown = std.text.from_utf8_lossy(buf[..len])
         if !shown.is_empty() { item.name = bloodcast.apps.without_suffix(shown, ".app") }
     }
@@ -250,7 +239,6 @@ fn scan_apps(home: str) -> Outcome needs { std.sys.Fs, bloodcast.mac.Names } {
     .Apps { items }
 }
 
-/// `false` if the main loop could not be woken: no result would ever be seen, so there is no point going on.
 pub fn deliver(results: std.sync.Channel<Outcome>, wake: std.os.Fd, move outcome: Outcome) -> bool needs { std.os.Libc } {
     let _ = results.send(move outcome)
     std.os.write_all(wake, [1]) catch { std.os.Errno { .. } => return false }

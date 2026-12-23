@@ -20,11 +20,8 @@ const MAX_FILE: u64 = 1048576
 const FILE: str = "settings.json"
 const DAMAGED: str = "settings.damaged.json"
 
-/// Fails on anything that is not a settings file of this version. What is missing gets its standard value. A shortcut or
-/// an address that could not have been chosen in the settings window does too, because it might not work.
 pub fn decode(bytes: [u8]) -> Settings fails { std.json.Bad, bloodcast.history.Damaged } {
-    // Cursors read only what they are asked for, so this is what finds a file that is cut short.
-    let _: std.json.Value = std.json.decode_bytes(bytes)?
+    refuse_if_cut_short(bytes)?
     let file = std.json.Cursor.new(bytes)
     if file.field("version")?.as_u64()? != VERSION { fail bloodcast.history.Damaged {} }
     let s = Settings {}
@@ -38,13 +35,17 @@ pub fn decode(bytes: [u8]) -> Settings fails { std.json.Bad, bloodcast.history.D
         if k.problem().is_empty() { s.clips_shortcut = k }
     }
     if file.opt_bool("clips_shortcut_on")? is .Some(on) { s.clips_shortcut_on = on }
-    if s.clips_shortcut.is_same(s.shortcut) { s.clips_shortcut_on = false }
+    if s.clips_shortcut.is_same_whatever_the_key_is_called(s.shortcut) { s.clips_shortcut_on = false }
     if file.opt_str("engine")? is .Some(name) { s.engine = name }
     if file.opt_str("address")? is .Some(address) && bloodcast.web.problem(address).is_empty() { s.address = address }
     if file.opt_field("excluded")? is .Some(c) { s.excluded = texts(c)? }
     if file.opt_bool("welcomed")? is .Some(yes) { s.welcomed = yes }
     if file.opt_field("refused")? is .Some(c) { s.refused = texts(c)? }
     s
+}
+
+priv fn refuse_if_cut_short(bytes: [u8]) fails { std.json.Bad } {
+    let _: std.json.Value = std.json.decode_bytes(bytes)?
 }
 
 priv fn shortcut(c: std.json.Cursor) -> bloodcast.keys.Shortcut fails { std.json.Bad } {

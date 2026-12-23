@@ -4,7 +4,7 @@ priv const NOW: u64 = 1800000000
 
 priv fn found(query: str, ix: bloodcast.index.Index) -> Vec<str> {
     let m = fuzzy.Matcher.new(.Insensitive)
-    let .Some(q) = bloodcast.find.Query.new(bloodcast.history.normalise(query)) else { return [] }
+    let .Some(q) = bloodcast.find.Query.of_normalised(bloodcast.history.normalise(query)) else { return [] }
     [ix.path(h.id.to_u64())[10..].clone() for h in bloodcast.find.best(mut m, q, ix, NOW)]
 }
 

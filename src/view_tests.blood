@@ -143,11 +143,11 @@ test "a long location keeps its last folders" {
     let drawn = false
     let _ = p.w.step_with(p.s, mut shell, ui.OutlineText {}) { _s, mut v =>
         let font = ui.Font { scale: 1.0, size_pt: 13.0 }
-        assert bloodcast.view.fit_location(mut v, "~/Documents", font, 240.0) == "~/Documents"
+        assert bloodcast.view.fit_nearest_folders(mut v, "~/Documents", font, 240.0) == "~/Documents"
         let long = "~/Documents/A folder with a very long name indeed/Another one with a long name/Season three/Raw"
-        let shown = bloodcast.view.fit_location(mut v, long, font, 240.0)
+        let shown = bloodcast.view.fit_nearest_folders(mut v, long, font, 240.0)
         assert shown.starts_with("…/") && shown.ends_with("/Season three/Raw")
-        let one = bloodcast.view.fit_location(mut v, "~/A single folder whose name alone is far too long to fit", font, 120.0)
+        let one = bloodcast.view.fit_nearest_folders(mut v, "~/A single folder whose name alone is far too long to fit", font, 120.0)
         assert one.starts_with("…") && one.ends_with("to fit")
         drawn = true
     }

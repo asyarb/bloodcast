@@ -36,8 +36,8 @@ priv fn reads() -> u64 needs { std.sys.Fs } { (std.sys.Fs.read_text(CALLS) ?? ""
 
 priv fn word(a: bloodcast.clipboard.Access) -> str {
     match a {
-        .Unasked => "Unasked"
-        .Asks => "Asks"
+        .AsksAtFirstRead => "Unasked"
+        .AsksAtEveryRead => "Asks"
         .Allowed => "Allowed"
         .Denied => "Denied"
     }
@@ -104,7 +104,7 @@ test "Bloodcast's own copies are not read" {
 }
 
 test "nothing is read while macOS denies it or asks each time, and what was copied then stays unread" {
-    for (access, name) in [(3i32, "Denied"), (1i32, "Asks")] {
+    for (access, name) in [(bloodcast.mac.CLIP_ACCESS_DENIED, "Denied"), (bloodcast.mac.CLIP_ACCESS_ASKS_AT_EVERY_READ, "Asks")] {
         provide { std.sys.MemFs, std.sys.Clock.Fixed, MadeUp } {
             set(Board { count: 0, access, answer: 2, access_after: access })?
             let w = bloodcast.recorder.Watching.start(1)

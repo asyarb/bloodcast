@@ -22,12 +22,11 @@ pub const CUSTOM: str = "Custom"
 
 const MAX_ADDRESS: u64 = 2000
 
-/// Many programs write the place of the query like this, so it is understood too.
-const OTHER_MARK: str = "%s"
+const MARK_IN_OTHER_PROGRAMS: str = "%s"
 
 pub fn tidy(typed: str) -> str {
     let t = typed.trim()
-    if t.contains(MARK) { t.clone() } else { t.replace(OTHER_MARK, MARK) }
+    if t.contains(MARK) { t.clone() } else { t.replace(MARK_IN_OTHER_PROGRAMS, MARK) }
 }
 
 pub fn problem(address: str) -> str {
@@ -46,8 +45,8 @@ pub fn problem(address: str) -> str {
         }
     }
     let host = rest[..end]
-    // Otherwise what is typed would decide which site is asked.
-    if host.contains(MARK) { return "$MARK has to come after the name of the site." }
+    let query_decides_which_site_is_asked = host.contains(MARK)
+    if query_decides_which_site_is_asked { return "$MARK has to come after the name of the site." }
     if host.is_empty() || host.starts_with(".") || host.starts_with(":") || host.contains("@") { return "The name of the site is missing or not valid." }
     if !address.contains(MARK) { return "Put $MARK where your search goes. $example" }
     ""
@@ -60,8 +59,8 @@ pub fn custom(address: str) -> Engine {
     Engine { name: if name.starts_with("www.") { name[4..].clone() } else { name.clone() }, template: address.clone() }
 }
 
-/// Search engines refuse addresses of more than about 8,000 bytes. What does not fit is left out.
-const MAX_ENCODED: u64 = 6000
+const REFUSED_BY_SEARCH_ENGINES: u64 = 8000
+const MAX_ENCODED: u64 = REFUSED_BY_SEARCH_ENGINES - MAX_ADDRESS
 
 const MAX_SHOWN: u64 = 60
 

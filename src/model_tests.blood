@@ -491,14 +491,14 @@ test "turning off stops the recording, forgets the texts, and keeps or deletes w
     assert s.page is .About
     s.chores.clear()
     choose(mut s, "Delete all 2 saved items")
-    assert s.chores == [.Clear] && s.saved == 0
+    assert s.chores == [.Clear] && s.saved_while_off == 0
     assert names_of(s) == ["Leave it off", "Turn on clipboard history"]
 
     let t = with_clips(["one"])
     t.update(.ShowOptions)
     choose(mut t, "Turn off, and delete 1 saved item")
     assert t.chores == [.Clear, .SaveSettings { settings: bloodcast.settings.Settings {} }]
-    assert t.saved == 0
+    assert t.saved_while_off == 0
 }
 
 test "clips that arrive after the history was turned off again are ignored" {
@@ -535,11 +535,11 @@ test "when macOS stops the recording, the list says so, and opens by itself righ
     s.set_access(.Denied)
     assert s.lines()[0].contains("does not allow it") && s.lines_warn()
     s.update(.ToggleClips)
-    s.set_access(.Unasked)
+    s.set_access(.AsksAtFirstRead)
     assert s.phase is .Hidden
-    s.set_access(.Asks)
+    s.set_access(.AsksAtEveryRead)
     assert s.phase is .Opening && s.page is .Clips && s.lines_warn()
     s.set_access(.Allowed)
-    s.saving = false
+    s.last_copy_was_saved = false
     assert s.lines()[0].contains("could not be saved") && s.lines_warn()
 }

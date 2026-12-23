@@ -57,7 +57,15 @@ test "a copied emoji is remembered under what was typed, and a web search leaves
         let search = bloodcast.web.standard().item("private matter")
         assert finish_jobs([.Perform { action: .Open, item: search, query: "private matter" }])? == 0
         assert !std.sys.Fs.exists(DIR)?
-        assert finish_jobs([.Save { pick: bloodcast.history.Pick { query: ": Rocket", id: "🚀", at: 0 } }])? == 1
+        assert finish_jobs([.SaveLearnedPick { pick: bloodcast.history.Pick { query: ": Rocket", id: "🚀", at: 0 } }])? == 1
         assert bloodcast.history.load(DIR).standing(":rocket", "🚀", 0).picks == 1000
     }
+}
+
+test "watching rests ten times as long as it worked, but long enough to gather small changes and never over five seconds" {
+    let ms: u64 = 1000000
+    assert bloodcast.worker.rest_after(0) == 300 * ms
+    assert bloodcast.worker.rest_after(100 * ms) == 1000 * ms
+    assert bloodcast.worker.rest_after(500 * ms) == 5000 * ms
+    assert bloodcast.worker.rest_after(std.u64.MAX) == 5000 * ms
 }

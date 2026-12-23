@@ -1,6 +1,5 @@
 namespace bloodcast.keys
 
-/// A key with modifiers. `key` is the key's place on the keyboard, as macOS numbers them (`kVK_` in Carbon).
 @derive(Eq, Show, std.Json)
 pub struct Shortcut {
     pub key: u32
@@ -11,8 +10,7 @@ pub struct Shortcut {
     pub name: str
 }
 
-/// Another program can hold the same shortcut under another name of the key, so names do not count.
-pub fn Shortcut.is_same(a: Shortcut, b: Shortcut) -> bool {
+pub fn Shortcut.is_same_whatever_the_key_is_called(a: Shortcut, b: Shortcut) -> bool {
     a.key == b.key && a.cmd == b.cmd && a.shift == b.shift && a.opt == b.opt && a.ctrl == b.ctrl
 }
 
@@ -36,10 +34,9 @@ pub fn Shortcut.show_keys(s: Shortcut) -> str {
     out
 }
 
-/// F1 to F20.
-const F_KEYS: [u32; 20] = [122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111, 105, 107, 113, 106, 64, 79, 80, 90]
+const F1_TO_F20: [u32; 20] = [122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111, 105, 107, 113, 106, 64, 79, 80, 90]
 pub fn key_name(key: u32) -> Option<str> {
-    for i in 0..F_KEYS.len() { if F_KEYS[i] == key { return .Some("F${i + 1}") } }
+    for i in 0..F1_TO_F20.len() { if F1_TO_F20[i] == key { return .Some("F${i + 1}") } }
     let name = match key {
         49 => "Space"
         36 => "↩"
@@ -61,7 +58,7 @@ pub fn key_name(key: u32) -> Option<str> {
     .Some(name)
 }
 
-fn is_f_key(key: u32) -> bool { F_KEYS[..].any { k => k == key } }
+fn is_f_key(key: u32) -> bool { F1_TO_F20[..].any { k => k == key } }
 
 pub fn Shortcut.problem(s: Shortcut) -> str {
     if is_f_key(s.key) { return "" }
@@ -72,31 +69,35 @@ pub fn Shortcut.problem(s: Shortcut) -> str {
     ""
 }
 
-/// The shortcuts macOS itself has turned on, from the records of `bloodcast.mac.Shim.system_shortcuts`: the key (2 bytes)
-/// and the modifiers (4), as Carbon numbers them.
+pub const RECORD: u64 = 6
+
 pub fn read_system(records: [u8]) -> Vec<Shortcut> {
     let out: Vec<Shortcut> = []
     loop (at: u64 = 0) {
-        if at + 6 > records.len() { return out }
+        if at + RECORD > records.len() { return out }
         let key = std.bytes.load_u16_le(records, at).to_u32()
         let mods = std.bytes.load_u32_le(records, at + 2)
-        // Function and arrow keys always carry the mark of the Fn key. With another key it means that Fn is held.
-        let fn_held = mods & FN != 0 && key_name(key) is .None
+        let always_has_fn_mark = !(key_name(key) is .None)
+        let fn_held = mods & FN != 0 && !always_has_fn_mark
         if key != NO_KEY && !fn_held {
             out.push(Shortcut {
                 key
-                cmd: mods & 0x100 != 0
-                shift: mods & 0x200 != 0
-                opt: mods & 0x800 != 0
-                ctrl: mods & 0x1000 != 0
+                cmd: mods & CMD != 0
+                shift: mods & SHIFT != 0
+                opt: mods & OPT != 0
+                ctrl: mods & CTRL != 0
                 name: key_name(key) ?? ""
             })
         }
-        continue(at + 6)
+        continue(at + RECORD)
     }
 }
 
+const CMD: u32 = 0x100
+const SHIFT: u32 = 0x200
+const OPT: u32 = 0x800
+const CTRL: u32 = 0x1000
 const FN: u32 = 0x20000
 const NO_KEY: u32 = 0xffff
 
-pub fn is_among(s: Shortcut, list: [Shortcut]) -> bool { list.any { t => t.is_same(s) } }
+pub fn is_among(s: Shortcut, list: [Shortcut]) -> bool { list.any { t => t.is_same_whatever_the_key_is_called(s) } }

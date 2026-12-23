@@ -28,7 +28,7 @@ const ENTRIES: u64 = 200000
 priv fn search_for(mut b: std.perf.Bencher, query: str) -> u64 {
     let ix = synthetic(ENTRIES)
     let m = fuzzy.Matcher.new(.Insensitive)
-    let q = bloodcast.find.Query.new(query) ?? return 0
+    let q = bloodcast.find.Query.of_normalised(query) ?? return 0
     let found: u64 = 0
     while b.step() { found += bloodcast.find.best(mut m, q, ix, 1780000000).len() }
     found

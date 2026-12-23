@@ -36,8 +36,8 @@ test "the shortcuts of macOS are read from its records" {
     ]
     let taken = bloodcast.keys.read_system(records)
     assert taken.len() == 2
-    assert taken[0].is_same(bloodcast.keys.cmd_space())
-    assert taken[1].is_same(key(123, "t"))
+    assert taken[0].is_same_whatever_the_key_is_called(bloodcast.keys.cmd_space())
+    assert taken[1].is_same_whatever_the_key_is_called(key(123, "t"))
     assert bloodcast.keys.is_among(bloodcast.keys.cmd_space(), taken)
     assert !bloodcast.keys.is_among(bloodcast.keys.option_space(), taken)
 }

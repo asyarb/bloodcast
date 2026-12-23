@@ -55,7 +55,7 @@ test "the window opens from the panel by name and with Cmd+comma, and hides the 
     s.update(.Edit { text: "settings" })
     assert s.results[0].kind is .Settings
     s.update(.Act { action: .Open })
-    assert s.setup.open && s.setup.raise
+    assert s.setup.open && s.setup.bring_to_front
     assert s.phase is .Hidden
     send(mut s, .Close)
     assert !s.setup.open
@@ -265,12 +265,11 @@ test "with the keyboard, deleting takes a deliberate step to the second button" 
     let s = shown()
     s.history.record(bloodcast.history.Pick { query: "no", id: "/Applications/Notes.app", at: 1 })
     let p = window(move s)
-    // Backwards from the first control: quitting, then forgetting.
     p.key(.Tab)
-    p.w.input_with(mut p.s, ui.Input.Key { key: .Tab, mods: ui.Mods { shift: true } }, bloodcast.settings_view.draw, on)
-    p.draw()
-    p.w.input_with(mut p.s, ui.Input.Key { key: .Tab, mods: ui.Mods { shift: true } }, bloodcast.settings_view.draw, on)
-    p.draw()
+    for _passed in ["Quit Bloodcast", "Forget…"] {
+        p.w.input_with(mut p.s, ui.Input.Key { key: .Tab, mods: ui.Mods { shift: true } }, bloodcast.settings_view.draw, on)
+        p.draw()
+    }
     p.key(.Enter)
     assert p.s.setup.doomed == .Some(.Usage)
     p.key(.Enter)
@@ -300,5 +299,12 @@ test "every state of the window can be drawn, light and dark" {
         let p = window(move s)
         p.key(.Escape)
         assert !p.s.setup.open
+    }
+}
+
+test "the window shows the version of the package" {
+    provide { std.sys.Host } {
+        let package = std.sys.Fs.read_text("package.blood")?
+        assert package.contains("version: \"${bloodcast.settings_view.VERSION}\"")
     }
 }

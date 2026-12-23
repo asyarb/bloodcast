@@ -4,10 +4,8 @@ const MAX_RESULTS: u64 = 100
 
 pub const MAX_USED: u64 = 8
 
-/// How many emoji an ordinary search shows at most, and the shortest query that brings up any. The prefix is there for
-/// more.
-priv const MAX_EMOJI: u64 = 3
-priv const MIN_EMOJI_QUERY: u64 = 3
+priv const MAX_EMOJI_WITHOUT_PREFIX: u64 = 3
+priv const MIN_EMOJI_QUERY_WITHOUT_PREFIX: u64 = 3
 
 @derive(Copy)
 priv enum Source { App { index: u64 }, Emoji { index: u64 }, File { id: u32 } }
@@ -29,21 +27,19 @@ pub fn run(
     if bloodcast.emoji.wanted(term) is .Some(rest) { return only_emoji(rest, term, emoji, history, now) }
     let used = history.uses.keys_view()
     let hits: Vec<Hit> = []
-    // One letter too few must not quit the app.
-    let may_quit = std.text.lower(wanted).starts_with("quit")
+    let typed_quit_in_full = std.text.lower(wanted).starts_with("quit")
     for index in 0..apps.len() {
-        if apps[index].kind is .Quit && !may_quit { continue }
-        let found: Option<bloodcast.rank.Match> = if wanted.is_empty() { .Some(NOTHING_TYPED) } else { bloodcast.rank.match_name(mut m, wanted, apps[index].name) }
+        if apps[index].kind is .Quit && !typed_quit_in_full { continue }
+        let found: Option<bloodcast.rank.Match> = if wanted.is_empty() { .Some(EVERYTHING_MATCHES_EQUALLY) } else { bloodcast.rank.match_name(mut m, wanted, apps[index].name) }
         if found is .Some(f) { hits.push(Hit { score: bloodcast.rank.score(f, history.standing(term, apps[index].path, now), .App), from: .App { index } }) }
     }
-    let q = bloodcast.find.Query.new(term)
+    let q = bloodcast.find.Query.of_normalised(term)
     if wanted.is_empty() || !(q is .None) {
-        // At most a thousand items have a history, so those are looked up in the index and not the other way round.
         let seen: Set<u32> = Set.new()
         let ids = files.resolve(used)
         for i in 0..used.len() {
             let .Some(id) = ids[i] else { continue }
-            let found: Option<bloodcast.rank.Match> = if q is .Some(typed) { bloodcast.find.match_one(mut m, typed, files, id, now) } else { .Some(NOTHING_TYPED) }
+            let found: Option<bloodcast.rank.Match> = if q is .Some(typed) { bloodcast.find.match_one(mut m, typed, files, id, now) } else { .Some(EVERYTHING_MATCHES_EQUALLY) }
             let .Some(f) = found else { continue }
             let _ = seen.insert(id)
             hits.push(Hit { score: bloodcast.rank.score(f, history.standing(term, used[i], now), kind_of(files, id)), from: .File { id } })
@@ -57,11 +53,11 @@ pub fn run(
     }
     if wanted.is_empty() {
         for id in used {
-            if emoji.place(id) is .Some(index) { hits.push(Hit { score: bloodcast.rank.score(NOTHING_TYPED, history.standing(term, id, now), .App), from: .Emoji { index } }) }
+            if emoji.place(id) is .Some(index) { hits.push(Hit { score: bloodcast.rank.score(EVERYTHING_MATCHES_EQUALLY, history.standing(term, id, now), .App), from: .Emoji { index } }) }
         }
-    } else if term.len() >= MIN_EMOJI_QUERY {
+    } else if term.len() >= MIN_EMOJI_QUERY_WITHOUT_PREFIX {
         let found = emoji_hits(term, term, .WholeWords, emoji, history, now)
-        for i in 0..std.num.min(found.len(), MAX_EMOJI) { hits.push(found[i]) }
+        for i in 0..std.num.min(found.len(), MAX_EMOJI_WITHOUT_PREFIX) { hits.push(found[i]) }
     }
     if wanted.is_empty() { hits.retain { h => h.score.habit > 0 } }
     hits.sort_by { a, b =>
@@ -77,9 +73,8 @@ pub fn run(
             .Emoji { index } => out.push(describe_emoji(emoji.entries[index]))
             .File { id } => {
                 let item = describe(files, id)
-                // An app in the home folder is in both places.
-                let listed = files.kind(id.to_u64()) is .Bundle && (apps.any { a => a.path == item.path })
-                if !listed { out.push(item) }
+                let is_app_in_home_folder = files.kind(id.to_u64()) is .Bundle && (apps.any { a => a.path == item.path })
+                if !is_app_in_home_folder { out.push(item) }
             }
         }
     }
@@ -130,8 +125,7 @@ priv fn describe_emoji(e: bloodcast.emoji.Entry) -> bloodcast.model.Item {
     bloodcast.model.Item { kind: e.kind, name: e.name.clone(), path: e.text.clone(), detail }
 }
 
-/// With nothing typed everything matches equally, and only habit decides.
-priv const NOTHING_TYPED: bloodcast.rank.Match = bloodcast.rank.Match { tier: .Exact, closeness: 0 }
+priv const EVERYTHING_MATCHES_EQUALLY: bloodcast.rank.Match = bloodcast.rank.Match { tier: .Exact, closeness: 0 }
 
 priv fn by_source(a: Source, b: Source, files: bloodcast.index.Index) -> Ordering {
     match a {
@@ -146,7 +140,7 @@ priv fn by_source(a: Source, b: Source, files: bloodcast.index.Index) -> Orderin
 }
 
 priv fn kind_of(files: bloodcast.index.Index, id: u32) -> bloodcast.model.ItemKind {
-    if files.kind(id.to_u64()) is .Folder | .Closed { .Folder } else { .File }
+    if files.kind(id.to_u64()) is .Folder | .OtherDisk { .Folder } else { .File }
 }
 
 priv fn describe(files: bloodcast.index.Index, id: u32) -> bloodcast.model.Item {

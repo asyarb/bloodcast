@@ -150,7 +150,7 @@ test "folders left for later are listed, and filled by looking at them" {
         let root = temp()?
         defer { clear(root) }
         make(root, ["Desktop/a.txt", "x/Desktop/b.txt"])?
-        let ix = bloodcast.files.scan(root, rules(), bloodcast.files.GUARDED)
+        let ix = bloodcast.files.scan(root, rules(), bloodcast.files.MACOS_ASKS_BEFORE_OPENING)
         assert paths(ix) == ["Desktop", "x", "x/Desktop", "x/Desktop/b.txt"]
         let _ = sync(mut ix, ["Desktop"])
         assert paths(ix) == ["Desktop", "Desktop/a.txt", "x", "x/Desktop", "x/Desktop/b.txt"]
