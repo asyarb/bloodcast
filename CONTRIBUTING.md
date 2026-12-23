@@ -34,13 +34,21 @@ change the settings and history you use every day:
 BLOODCAST_DATA=/tmp/bloodcast-dev ./bloodcast
 ```
 
-Press Ctrl+C to quit. Quit any other running copy first: macOS lets two programs claim the same shortcut, and both would
-open.
+Press Ctrl+C to quit. If the copy you use every day is running too, quit it first: macOS lets two programs claim the same
+shortcut, and both would open.
 
 ### Build the app
 
-`blood build` makes only the bare program. A script in this repository packs it into `Bloodcast.app`, with the icon. The
-app is signed only for use on your own Mac, so macOS may ask for folder access again after each rebuild.
+```bash
+./build-app.sh
+```
+
+This puts the app at `build/Bloodcast.app`, and changes nothing outside the project folder. Use the app rather than the
+plain program to try "Open at login", which also needs it to be in an Applications folder. With a full Xcode 26 or later,
+the icon also gets its dark, clear and tinted versions.
+
+The app is signed ad hoc, so macOS may ask for its permissions again after each rebuild. A certificate of your own should
+prevent that: see [Signing](docs/PLATFORM.md#signing).
 
 ## Check your change
 
@@ -61,6 +69,7 @@ For help with the language, run `blood guide`, or `blood guide list` for all top
 | Where | What |
 |---|---|
 | `main.blood`, `model.blood`, `view.blood` | Startup and event loop, the app's state, and drawing |
+| `settings.blood`, `setup.blood`, `settings_view.blood`, `keys.blood` | Settings, their window, and shortcuts |
 | `worker.blood`, `recorder.blood` | Background work, and watching the clipboard |
 | `search.blood`, `rank.blood`, `history.blood` | Combining results, ordering them, and learning from picks |
 | `apps.blood`, `files.blood`, `index.blood`, `find.blood`, `emoji.blood`, `web.blood`, `clipboard.blood` | What can be found |

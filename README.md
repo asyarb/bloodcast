@@ -13,7 +13,7 @@ It has no AI features, no account and no extensions.
 - **Opens apps**, and the files and folders in your home folder.
 - **Learns what you pick.** Choose Firefox for `ff` once, and `ff` puts it first from then on.
 - **Finds emoji and symbols**, and copies the one you choose.
-- **Searches the web** with Google, DuckDuckGo or Kagi, in your default browser.
+- **Searches the web** with Google, DuckDuckGo, Kagi or an engine you add, in your default browser.
 - **Remembers text and links you copy**, if you turn that on.
 
 ## What you need
@@ -25,20 +25,25 @@ A Mac with Apple silicon and macOS 15 or later. Bloodcast has only been tried on
 There is no ready-made download yet. For now, [build the app yourself](CONTRIBUTING.md#build-the-app), then:
 
 1. Move `Bloodcast.app` to your Applications folder.
-2. Open it. It has no Dock icon and waits in the background for its shortcut.
+2. Open it there. A window shows which shortcut opens Bloodcast.
+
+Bloodcast then waits in the background, without an icon in the Dock or the menu bar.
 
 If macOS asks whether Bloodcast may access your Desktop, Documents or Downloads, allow it to find files there. If you
 refuse, everything else still works.
 
 ### Use Cmd+Space
 
-Spotlight normally has this shortcut, so turn it off there first:
+Spotlight normally has this shortcut. Until you turn it off there, **Option+Space** opens Bloodcast instead.
 
-1. Open System Settings > Keyboard > Keyboard Shortcuts > Spotlight.
-2. Turn off the shortcut that uses Cmd+Space.
-3. Press Cmd+Space. Bloodcast opens.
+1. Open System Settings > Keyboard, and click "Keyboard Shortcuts…".
+2. Choose Spotlight, and turn off "Show Spotlight search".
+3. Click Done. Bloodcast switches to Cmd+Space by itself. If it does not, quit and reopen it.
 
-To use a different shortcut, or to start Bloodcast when you log in, press Cmd+Space and then Cmd+, to open its settings.
+### Settings
+
+Type `settings` in Bloodcast, or press Cmd+, while it is showing. There you can choose other shortcuts, or turn on "Open
+at login" to have Bloodcast ready whenever you start your Mac. To quit, type `quit`.
 
 ## Use
 
@@ -50,17 +55,20 @@ To use a different shortcut, or to start Bloodcast when you log in, press Cmd+Sp
 | Cmd+Enter | Show an app, file or folder in Finder |
 | Esc | Clear the text, then hide |
 | Cmd+, | Open settings |
+| Cmd+Q | Quit |
 
 - **Emoji and symbols:** start with `:`, as in `:rocket` or `:arrow`. Press Enter to copy, then paste where you want it.
-- **Web search:** it is the last result, and the first when nothing else matches. Choose the search engine in settings.
+- **Web search:** it is the last result, and the first when nothing else matches. Choose the search engine in the settings.
 - **Files:** type at least two characters. Bloodcast searches names, not contents. It leaves out hidden files, your
-  Library folder, and folders that developer tools fill, such as `node_modules`. You can exclude more in settings.
+  Library folder, and folders that developer tools fill, such as `node_modules`. Leave out more
+  with "Add Folder…" in the settings.
 
 ### Clipboard history
 
-It is off until you turn it on. Type `clipboard`, press Enter and choose "Turn on clipboard history". From then on:
+It is off until you turn on "Keep what I copy" in the settings. From then on:
 
-- Cmd+Shift+V opens the list in any app. Some apps use that shortcut to paste without formatting, and no longer get it.
+- Cmd+Shift+V opens the list in any app, and so does typing `clipboard` in Bloodcast. Some apps use that
+  shortcut to paste without formatting, and no longer get it.
 - Enter copies an item again, ready to paste.
 - Cmd+Backspace deletes an item. Cmd+Shift+Backspace offers to delete everything or turn the history off.
 
@@ -78,16 +86,16 @@ It keeps the last 500 items for up to 30 days. Pictures, files and texts over 10
 
 ## Update
 
-Bloodcast does not update itself. Quit it, build the new version, and replace the app in your Applications folder.
+Bloodcast does not update itself. Quit it, build the new version, replace the app in your Applications folder, and open it.
 Your settings and history are kept. macOS may ask for folder access again.
 
 ## Uninstall
 
-1. Turn off launch at login in Bloodcast's settings, then quit Bloodcast.
+1. Turn off "Open at login" in Bloodcast's settings, then click "Quit Bloodcast" there.
 2. Move `Bloodcast.app` to the Trash.
 3. To delete its data too, choose Go > Go to Folder in Finder, enter `~/Library/Application Support`, and move the
    `Bloodcast` folder to the Trash.
-4. To get Spotlight's shortcut back, turn it on again in the same place in System Settings.
+4. To get Spotlight's shortcut back, turn "Show Spotlight search" on again in System Settings.
 
 ## Contribute
 
