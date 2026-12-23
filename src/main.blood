@@ -136,6 +136,8 @@ fn run_ui(
     let shown = false
     let recording: Option<u64> = .None
     let held = Held {}
+    let daily = Daily {}
+    let offered: Option<bloodcast.updates.Version> = .None
     while r.next(mut s, { s, mut sh =>
         sh.window_with(.Panel, "Bloodcast", panel_spec(s))
         sh.on_change { info => .Focus { focused: info.focused } }
@@ -173,7 +175,10 @@ fn run_ui(
             collect(results, mut s)
             r.invalidate_all()
         }
-        if shown && s.phase is .Hidden { signs.hidden_at.store(std.sys.Clock.now(), .Release) }
+        if shown && s.phase is .Hidden {
+            signs.hidden_at.store(std.sys.Clock.now(), .Release)
+            bloodcast.mac.Shim.hold_update_answer_while_hidden_panel_draws()
+        }
         shown = !(s.phase is .Hidden)
         hand_over(jobs, chores, signs, mut r, mut s)
         if s.recording() != recording {
@@ -182,6 +187,11 @@ fn run_ui(
         }
         held.claim(mut r, mut s)
         run_errands(jobs, wishes, homes, mut r, mut s)
+        daily.keep_up(s.settings)
+        if s.updates.newer() != offered {
+            offered = s.updates.newer()
+            bloodcast.mac.Shim.offer_update_in_menu(if offered is .Some(v) { "Update to ${v.text()}…" } else { "" })
+        }
         if s.setup.open { look(mut r, mut s) }
         if s.setup.bring_to_front && r.is_open(.Settings) {
             s.setup.bring_to_front = false
@@ -201,7 +211,7 @@ fn run_ui(
 
 fn find_apps_in_folders_created_since(jobs: std.sync.Channel<bloodcast.worker.Job>) { let _ = jobs.send(.ScanApps) }
 
-fn answer(reports: std.os.Fd, homes: [str], mut s: bloodcast.model.State) needs { std.os.Libc, bloodcast.mac.Shim } {
+fn answer(reports: std.os.Fd, homes: [str], mut s: bloodcast.model.State) needs { std.os.Libc, std.sys.Clock, bloodcast.mac.Shim } {
     let buf: [u8; 64] = [0; 64]
     let len = reports.read(mut buf) catch { std.os.Errno { .. } => 0 }
     for what in buf[..len] {
@@ -220,8 +230,39 @@ fn answer(reports: std.os.Fd, homes: [str], mut s: bloodcast.model.State) needs 
                 let end = bloodcast.mac.Shim.chosen_folder(mut path)
                 bloodcast.setup.exclude(mut s, std.text.from_utf8_lossy(path[..end]), homes)
             }
+            bloodcast.mac.REPORTS_UPDATE_ANSWERED => take_update_answer(mut s)
             _ => {}
         }
+    }
+}
+
+const UNREADABLE_VERSION_IS_NEVER_BEHIND: bloodcast.updates.Version = bloodcast.updates.Version { major: std.u64.MAX, minor: 0 }
+
+fn take_update_answer(mut s: bloodcast.model.State) needs { std.sys.Clock, bloodcast.mac.Shim } {
+    let bytes: [u8; 4096] = [0; 4096]
+    let len = bloodcast.mac.Shim.update_answer(mut bytes)
+    let running = bloodcast.updates.read_version(bloodcast.settings_view.VERSION) ?? UNREADABLE_VERSION_IS_NEVER_BEHIND
+    let answer: Option<[u8]> = if len < 0 { .None } else { .Some(bytes[..len.to_u64()]) }
+    s.finish_update_check(answer, running, macos_version(), bloodcast.worker.now())
+}
+
+fn macos_version() -> bloodcast.updates.Version needs { bloodcast.mac.Shim } {
+    let buf: [u8; 64] = [0; 64]
+    let len = bloodcast.mac.Shim.macos_version(mut buf)
+    bloodcast.updates.read_macos_version(std.text.from_utf8_lossy(buf[..len])) ?? bloodcast.updates.Version { major: 0, minor: 0 }
+}
+
+@derive(Copy)
+struct Daily { counted_from: Option<u64> = .None }
+
+fn Daily.keep_up(mut d: Daily, settings: bloodcast.settings.Settings) needs { std.sys.Clock, bloodcast.mac.Shim } {
+    let wanted: Option<u64> = if settings.updates is .On { .Some(settings.updates_checked) } else { .None }
+    if wanted == d.counted_from { return }
+    d.counted_from = wanted
+    if wanted is .Some(checked) {
+        bloodcast.mac.Shim.look_for_update_by_itself_after(bloodcast.updates.wait_s(checked, bloodcast.worker.now()), bloodcast.updates.NEWEST_RELEASE)
+    } else {
+        bloodcast.mac.Shim.never_look_for_update_by_itself()
     }
 }
 
@@ -277,6 +318,7 @@ fn run_errands(
                 .Pasteboard => bloodcast.mac.VISIT_PASTE_FROM_OTHER_APPS
                 .LoginItems => bloodcast.mac.VISIT_LOGIN_ITEMS
             })
+            .LookForUpdate => bloodcast.mac.Shim.look_for_update(bloodcast.updates.NEWEST_RELEASE)
             .ForgetUsage => { let _ = jobs.send(.Forget) }
             .Reindex => {
                 let rules = s.settings.rules()

@@ -44,6 +44,8 @@ test "every choice is kept" {
             excluded: ["Movies", "Work/old \"stuff\""]
             welcomed: true
             refused: ["Desktop"]
+            updates: .Off
+            updates_checked: 1766450000
         }
         bloodcast.settings.save(s, DIR)?
         assert bloodcast.settings.load(DIR) == s
@@ -56,6 +58,12 @@ test "a file from milestone 5 keeps its choice, and gets the new standard ones" 
     assert s.shortcut.is_same_whatever_the_key_is_called(bloodcast.keys.cmd_space())
     assert s.search_engine().name == "Google"
     assert !s.welcomed
+}
+
+test "looking for updates is neither on nor off until the user has chosen" {
+    for (text, choice) in [("{\"version\":1}", bloodcast.updates.Choice.NotAsked), ("{\"version\":1,\"updates\":\"On\"}", .On), ("{\"version\":1,\"updates\":\"Off\"}", .Off), ("{\"version\":1,\"updates\":\"Sometimes\"}", .NotAsked)] {
+        assert bloodcast.settings.decode(std.bytes.of_str(text))?.updates == choice
+    }
 }
 
 test "a shortcut or an address that cannot work is not taken from the file" {

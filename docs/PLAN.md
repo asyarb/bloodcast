@@ -13,7 +13,8 @@ A small, fast macOS launcher written in Blood. Press Cmd+Space, type, press Ente
   clipboard history.
 
 **Not in v1:** AI features, service integrations, extensions, images or files in clipboard
-history, window management, calculator, file-content search, and automatic updates.
+history, window management, calculator, file-content search, and installing updates, which is [planned](UPDATES.md). Bloodcast only says
+when there is a new version, if you let it look.
 
 ### Decisions
 
@@ -95,6 +96,7 @@ The code is in `src/`; the scripts are in the project folder.
 | `recorder.blood` | Clipboard history: the thread that watches the clipboard, and the one that saves |
 | `shim_mac.m`, `mac.blood` | The shim, and its Blood declarations |
 | `web.blood` | Search engine URL templates and query encoding |
+| `updates.blood` | The newest release: reading it, comparing versions, and when to look |
 | `actions.blood` | Open, reveal, search the web. Copying is in `main.blood`, because it needs the window |
 | `settings.blood` | Settings data; load and save |
 | `keys.blood` | Global shortcuts: which make sense, how they are written, and which macOS uses itself |
@@ -275,7 +277,8 @@ contents, and is saved at most every ten minutes.
 Settings, usage history, clipboard history and the index live in `~/Library/Application Support/Bloodcast/`, or in the folder named by
 the `BLOODCAST_DATA` environment variable, for trying things out. Files are replaced
 atomically, and an unreadable file is set aside and rebuilt instead of crashing the app. Nothing leaves
-the Mac except a web search you choose to run.
+the Mac except a web search you choose to run, and a request to GitHub for the newest version, once a day if you
+turned that on, or when you click Check Now.
 
 Usage history is `history.json`, readable only by your macOS user account. It holds the paths of items you
 picked and what you typed to find them. A damaged one is kept as `history.damaged.json`. It is saved after each
