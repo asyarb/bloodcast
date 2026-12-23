@@ -85,6 +85,7 @@ The code is in `src/`. Blood ignores `.blood` files outside it, without a warnin
 | `main.blood`, `model.blood`, `view.blood` | Startup and event loop, the app's state, and drawing |
 | `settings.blood`, `setup.blood`, `settings_view.blood`, `keys.blood` | Settings, their window, and shortcuts |
 | `worker.blood`, `recorder.blood` | Background work, and watching the clipboard |
+| `updates.blood` | Reading what the newest release is, and when to look |
 | `search.blood`, `rank.blood`, `history.blood` | Combining results, ordering them, and learning from picks |
 | `apps.blood`, `files.blood`, `index.blood`, `find.blood`, `emoji.blood`, `web.blood`, `clipboard.blood` | What can be found |
 | `actions.blood` | Opening, showing in Finder, and searching the web |
@@ -139,5 +140,6 @@ xcrun notarytool store-credentials PROFILE
    Most of the time is spent waiting for Apple: usually a few minutes, but it can be much longer, above all the first time.
    Keep the Mac awake, because stopping the script means starting again. If Apple refuses the app, its report is printed.
 5. **Try `build/Bloodcast-<version>.zip`:** unpack it, and start the app.
-6. **Publish** the zip and its `.sha256` file as a GitHub release, with the tag `v<version>` on the commit that the script
-   printed. Do not mark it as a pre-release, or the README's link will not find it.
+6. **Publish** the zip, its `.sha256` file and `build/update.json` as a GitHub release, with the tag `v<version>` on the commit
+   that the script printed. Attach all three while it is a draft: without `update.json`, no copy of Bloodcast hears of any
+   new version. Do not mark it as a pre-release, or the README's link will not find it.

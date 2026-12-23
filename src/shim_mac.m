@@ -19,6 +19,7 @@ typedef enum : char {
     REPORT_SHORTCUTS_MAY_HAVE_CHANGED = 's',
     REPORT_KEY_RECORDED = 'k',
     REPORT_FOLDER_CHOSEN = 'f',
+    REPORT_UPDATE_ANSWERED = 'u',
 } Report;
 
 static int mainLoop = -1;
@@ -181,6 +182,22 @@ static void add_menu_bar_item(void) {
     menuBarItem = [NSStatusBar.systemStatusBar statusItemWithLength:NSSquareStatusItemLength];
     menuBarItem.button.image = menu_bar_glyph();
     menuBarItem.menu = menu;
+}
+
+enum { UPDATE_ITEM_TAG = 1 };
+
+void bloodcast_offer_update_in_menu(const uint8_t *title, uint64_t title_len) {
+    @autoreleasepool {
+        NSMenu *menu = menuBarItem.menu;
+        for (NSMenuItem *old; (old = [menu itemWithTag:UPDATE_ITEM_TAG]);) [menu removeItem:old];
+        if (title_len == 0) return;
+        NSMenuItem *update = [[NSMenuItem alloc] initWithTitle:text_from(title, title_len) action:@selector(openSettings:) keyEquivalent:@""];
+        update.target = NSApp;
+        NSMenuItem *line = NSMenuItem.separatorItem;
+        update.tag = line.tag = UPDATE_ITEM_TAG;
+        [menu insertItem:update atIndex:0];
+        [menu insertItem:line atIndex:1];
+    }
 }
 
 static void make_quit_items_of_ui_agree(void) {
@@ -690,5 +707,103 @@ int64_t bloodcast_clip_read_may_wait_for_user(uint8_t *out, uint64_t out_len) {
             used += utf8.length;
         }
         return (int64_t)used;
+    }
+}
+
+static const NSUInteger MOST_UPDATE_BYTES = 4096;
+static NSData *updateAnswer;
+static dispatch_time_t hiddenPanelCanDraw = DISPATCH_TIME_NOW;
+
+void bloodcast_hold_update_answer_while_hidden_panel_draws(void) {
+    hiddenPanelCanDraw = dispatch_time(DISPATCH_TIME_NOW, 100 * NSEC_PER_MSEC);
+}
+
+@interface UpdateRequest : NSObject <NSURLSessionDataDelegate>
+@end
+
+@implementation UpdateRequest {
+    NSMutableData *received;
+}
+- (void)URLSession:(NSURLSession *)session dataTask:(NSURLSessionDataTask *)task didReceiveData:(NSData *)data {
+    (void)session;
+    if (!received) received = [NSMutableData new];
+    [received appendData:data];
+    if (received.length > MOST_UPDATE_BYTES) [task cancel];
+}
+- (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task didCompleteWithError:(NSError *)error {
+    [session finishTasksAndInvalidate];
+    NSHTTPURLResponse *response = (NSHTTPURLResponse *)task.response;
+    bool found = !error && [response isKindOfClass:NSHTTPURLResponse.class] && response.statusCode == 200;
+    NSData *answer = found ? [received copy] : nil;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        dispatch_after(hiddenPanelCanDraw, dispatch_get_main_queue(), ^{
+            updateAnswer = answer;
+            report(REPORT_UPDATE_ANSWERED);
+        });
+    });
+}
+@end
+
+static NSURLSessionConfiguration *request_that_says_nothing_about_the_user(void) {
+    NSURLSessionConfiguration *how = NSURLSessionConfiguration.ephemeralSessionConfiguration;
+    how.HTTPAdditionalHeaders = @{ @"User-Agent" : @"Bloodcast", @"Accept-Language" : @"en" };
+    how.HTTPCookieStorage = nil;
+    how.HTTPShouldSetCookies = NO;
+    how.URLCredentialStorage = nil;
+    how.URLCache = nil;
+    how.requestCachePolicy = NSURLRequestReloadIgnoringLocalCacheData;
+    how.timeoutIntervalForRequest = 15;
+    how.timeoutIntervalForResource = 30;
+    return how;
+}
+
+static void ask_for_update(NSURL *address) {
+    NSURLSession *session = [NSURLSession sessionWithConfiguration:request_that_says_nothing_about_the_user()
+                                                          delegate:[UpdateRequest new] delegateQueue:nil];
+    [[session dataTaskWithURL:address] resume];
+}
+
+void bloodcast_look_for_update(const uint8_t *address, uint64_t address_len) {
+    @autoreleasepool {
+        NSURL *url = [NSURL URLWithString:text_from(address, address_len)];
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{ ask_for_update(url); });
+    }
+}
+
+int64_t bloodcast_update_answer(uint8_t *out, uint64_t out_len) {
+    if (!updateAnswer || updateAnswer.length > out_len) return -1;
+    memcpy(out, updateAnswer.bytes, updateAnswer.length);
+    return (int64_t)updateAnswer.length;
+}
+
+static NSBackgroundActivityScheduler *dailyCheck;
+
+void bloodcast_never_look_for_update_by_itself(void) {
+    [dailyCheck invalidate];
+    dailyCheck = nil;
+}
+
+void bloodcast_look_for_update_by_itself_after(uint64_t seconds, const uint8_t *address, uint64_t address_len) {
+    @autoreleasepool {
+        bloodcast_never_look_for_update_by_itself();
+        NSURL *url = [NSURL URLWithString:text_from(address, address_len)];
+        static unsigned timesScheduled;
+        NSString *nameMacosHasNotJustCancelled = [NSString stringWithFormat:@"com.asyarb.bloodcast.updates.%u", ++timesScheduled];
+        dailyCheck = [[NSBackgroundActivityScheduler alloc] initWithIdentifier:nameMacosHasNotJustCancelled];
+        const double anHour = 60 * 60;
+        dailyCheck.tolerance = MIN(seconds / 2.0, anHour);
+        dailyCheck.interval = seconds + dailyCheck.tolerance;
+        dailyCheck.qualityOfService = NSQualityOfServiceUtility;
+        [dailyCheck scheduleWithBlock:^(NSBackgroundActivityCompletionHandler done) {
+            ask_for_update(url);
+            done(NSBackgroundActivityResultFinished);
+        }];
+    }
+}
+
+uint64_t bloodcast_macos_version(uint8_t *out, uint64_t out_len) {
+    @autoreleasepool {
+        NSOperatingSystemVersion v = NSProcessInfo.processInfo.operatingSystemVersion;
+        return put_text([NSString stringWithFormat:@"%ld.%ld.%ld", (long)v.majorVersion, (long)v.minorVersion, (long)v.patchVersion], out, out_len);
     }
 }

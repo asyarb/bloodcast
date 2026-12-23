@@ -6,6 +6,7 @@ pub const REPORTS_OPEN_PANEL: u8 = 'p'
 pub const REPORTS_SHORTCUTS_MAY_HAVE_CHANGED: u8 = 's'
 pub const REPORTS_KEY_RECORDED: u8 = 'k'
 pub const REPORTS_FOLDER_CHOSEN: u8 = 'f'
+pub const REPORTS_UPDATE_ANSWERED: u8 = 'u'
 
 pub const LOGIN_NOT_AN_APP: i32 = -2
 pub const LOGIN_NOT_IN_APPLICATIONS_FOLDER: i32 = -1
@@ -35,6 +36,13 @@ pub extern service Shim {
     fn set_login_or_explain(on: i32, mut problem: [u8]) -> u64 = "bloodcast_set_login_or_explain"
     fn visit(page: i32) = "bloodcast_visit"
     fn is_dark() -> i32 = "bloodcast_is_dark"
+    fn macos_version(mut out: [u8]) -> u64 = "bloodcast_macos_version"
+    fn look_for_update(address: [u8]) = "bloodcast_look_for_update"
+    fn look_for_update_by_itself_after(seconds: u64, address: [u8]) = "bloodcast_look_for_update_by_itself_after"
+    fn never_look_for_update_by_itself() = "bloodcast_never_look_for_update_by_itself"
+    fn hold_update_answer_while_hidden_panel_draws() = "bloodcast_hold_update_answer_while_hidden_panel_draws"
+    fn update_answer(mut out: [u8]) -> i64 = "bloodcast_update_answer"
+    fn offer_update_in_menu(title: [u8]) = "bloodcast_offer_update_in_menu"
 }
 
 pub shareable extern service Names {

@@ -18,7 +18,8 @@ Check these again after updating Blood. The first group is worked around in `shi
 Windows and drawing:
 
 - **Drawing while hidden.** Hiding draws two more frames. A third within about 17 ms waits a full second, and so does an opening
-  in that time. Every result of a worker goes through `worker.deliver`, which waits. Anything else that redraws has to wait too.
+  in that time. Every result of a worker goes through `worker.deliver`, which waits. The answer about
+  updates waits in the shim. Anything else that redraws has to wait too.
 - **Two windows** make `Runner` wake 67 times a second, so the settings window is only declared while it is open.
 - **Losing the keyboard** arrives through `Shell.on_change`, which also reports a resize, and says "not focused" before the panel is on
   screen. Hide only when focus was held and then lost.

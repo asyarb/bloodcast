@@ -1,0 +1,70 @@
+namespace bloodcast.updates.tests
+
+const RUNNING: bloodcast.updates.Version = bloodcast.updates.Version { major: 0, minor: 9, patch: 1 }
+const MACOS: bloodcast.updates.Version = bloodcast.updates.Version { major: 15, minor: 2 }
+const DAY: u64 = 86400
+
+priv fn after(text: str) -> bloodcast.updates.Updates {
+    let u = bloodcast.updates.Updates {}
+    u.finish(.Some(std.bytes.of_str(text)), RUNNING, MACOS)
+    u
+}
+
+priv fn offer(version: str, macos: str) -> str { "{\"version\":\"$version\",\"macos\":\"$macos\"}" }
+
+test "versions are three plain numbers, and compared as numbers" {
+    for bad in ["", "1", "1.2", "1.2.3.4", "1.2.", ".1.2", "1..2", "v1.2.3", "1.2.3-beta", "1.2.x", " 1.2.3", "1.02.3", "-1.2.3", "1.2.1234567", "1.2.99999999999999999999"] {
+        assert bloodcast.updates.read_version(bad) is .None
+    }
+    for (new, old) in [("0.10.0", "0.9.9"), ("1.0.0", "0.99.99"), ("0.2.1", "0.2.0")] {
+        let .Some(n) = bloodcast.updates.read_version(new) else { fail std.NotFound {} }
+        let .Some(o) = bloodcast.updates.read_version(old) else { fail std.NotFound {} }
+        assert n.is_after(o) && !o.is_after(n) && !n.is_after(n)
+        assert n.text() == new
+    }
+}
+
+test "only a newer version that runs on this macOS is offered" {
+    assert after(offer("0.10.0", "15.0")).newer() == bloodcast.updates.read_version("0.10.0")
+    assert after(offer("0.10.0", "15.2")).newer() == bloodcast.updates.read_version("0.10.0")
+    for old in ["0.9.1", "0.9.0", "0.1.99"] { assert after(offer(old, "15.0")).news == .UpToDate }
+    let later = after(offer("0.10.0", "26.0"))
+    assert later.newer() is .None
+    assert later.text() == "Version 0.10.0 is out, but needs macOS 26.0 or later."
+}
+
+test "fields that are not known yet do no harm, and none can choose an address" {
+    let u = after("{\"version\":\"1.0.0\",\"macos\":\"15.0\",\"page\":\"https://example.com\",\"n\":[1]}")
+    let .Some(v) = u.newer() else { fail std.NotFound {} }
+    assert v.page() == "https://github.com/asyarb/bloodcast/releases/tag/v1.0.0"
+}
+
+test "anything else in the file is a failed check" {
+    let whole = offer("1.0.0", "15.0")
+    for bad in ["", "Not Found", "<html>", "[]", "{}", whole[..whole.len() - 1].clone(), "$whole x", offer("1.0", "15.0"), offer("1.0.0", "15"), "{\"version\":\"1.0.0\"}", "{\"version\":100,\"macos\":\"15.0\"}"] {
+        assert after(bad) == bloodcast.updates.Updates {}
+    }
+}
+
+test "a failed check is told only to a user who waits for it, and keeps what is known" {
+    let u = after(offer("1.0.0", "15.0"))
+    u.finish(.None, RUNNING, MACOS)
+    assert !u.newer().is_none()
+    assert u.text().starts_with("Version 1.0.0 is out.")
+    u.start()
+    assert u.text() == "Looking for a newer version…"
+    u.finish(.None, RUNNING, MACOS)
+    assert !u.newer().is_none()
+    assert u.text() == "Could not reach GitHub. Try again later."
+    u.start()
+    u.finish(.Some(std.bytes.of_str(offer("0.9.1", "15.0"))), RUNNING, MACOS)
+    assert u.text() == "Up to date."
+}
+
+test "the next check is a day after the last one, but never just after launch" {
+    assert bloodcast.updates.wait_s(0, 100 * DAY) == 600
+    assert bloodcast.updates.wait_s(100 * DAY, 100 * DAY) == DAY
+    assert bloodcast.updates.wait_s(100 * DAY - 3600, 100 * DAY) == DAY - 3600
+    assert bloodcast.updates.wait_s(99 * DAY + 60, 100 * DAY) == 600
+    assert bloodcast.updates.wait_s(101 * DAY, 100 * DAY) == 600
+}

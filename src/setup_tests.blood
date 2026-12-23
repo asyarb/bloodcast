@@ -24,6 +24,11 @@ priv fn Window.key(mut p: Window, key: ui.KeyIn) {
     p.draw()
 }
 
+priv fn Window.back(mut p: Window) {
+    p.w.input_with(mut p.s, ui.Input.Key { key: .Tab, mods: ui.Mods { shift: true } }, bloodcast.settings_view.draw, on)
+    p.draw()
+}
+
 priv fn send(mut s: bloodcast.model.State, move msg: bloodcast.setup.Msg) { s.update(.Setup { msg }) }
 
 priv fn shown() -> bloodcast.model.State {
@@ -232,6 +237,30 @@ test "login is asked of macOS only where it can work" {
     assert s.setup.errands == [.SetLogin { on: true }, .SetLogin { on: false }]
 }
 
+test "nothing looks for updates until the user says so" {
+    let s = shown()
+    assert s.settings.updates is .NotAsked && s.setup.errands.is_empty()
+    send(mut s, .LookForUpdates { daily: false })
+    assert s.settings.updates is .Off && s.setup.errands.is_empty() && saves(s) == 1
+    send(mut s, .LookForUpdates { daily: true })
+    assert s.settings.updates is .On && s.setup.errands == [.LookForUpdate]
+}
+
+test "a check by hand works while the daily one is off, and runs once at a time" {
+    let s = shown()
+    s.settings.updates = .Off
+    send(mut s, .CheckNow)
+    send(mut s, .CheckNow)
+    assert s.setup.errands == [.LookForUpdate]
+    let here = bloodcast.updates.Version { major: 0, minor: 1 }
+    let macos = bloodcast.updates.Version { major: 15, minor: 0 }
+    s.finish_update_check(.Some(std.bytes.of_str("{\"version\":\"0.2.0\",\"macos\":\"15.0\"}")), here, macos, 5000)
+    assert s.settings.updates is .Off && s.settings.updates_checked == 5000 && saves(s) == 1
+    assert s.phase is .Hidden
+    send(mut s, .OpenDownloadPage)
+    assert s.requests[0].item.path == "https://github.com/asyarb/bloodcast/releases/tag/v0.2.0"
+}
+
 test "the user is told once about a folder that macOS keeps closed" {
     let s = bloodcast.model.State {}
     s.set_refused(["Desktop", "Documents"])
@@ -266,10 +295,7 @@ test "with the keyboard, deleting takes a deliberate step to the second button" 
     s.history.record(bloodcast.history.Pick { query: "no", id: "/Applications/Notes.app", at: 1 })
     let p = window(move s)
     p.key(.Tab)
-    for _passed in ["Quit Bloodcast", "Forget…"] {
-        p.w.input_with(mut p.s, ui.Input.Key { key: .Tab, mods: ui.Mods { shift: true } }, bloodcast.settings_view.draw, on)
-        p.draw()
-    }
+    for _passed in ["Quit Bloodcast", "Check Now", "Yes", "No", "Forget…"] { p.back() }
     p.key(.Enter)
     assert p.s.setup.doomed == .Some(.Usage)
     p.key(.Enter)
@@ -278,6 +304,17 @@ test "with the keyboard, deleting takes a deliberate step to the second button" 
     p.key(.Tab)
     p.key(.Enter)
     assert p.s.history.uses.is_empty()
+}
+
+test "the ordinary window needs no scrolling, so the keyboard reaches every button" {
+    let p = window(shown())
+    p.key(.Tab)
+    p.back()
+    p.key(.Enter)
+    assert p.s.quitting
+    p.back()
+    p.key(.Enter)
+    assert p.s.setup.errands == [.LookForUpdate]
 }
 
 test "every state of the window can be drawn, light and dark" {
@@ -299,6 +336,21 @@ test "every state of the window can be drawn, light and dark" {
         let p = window(move s)
         p.key(.Escape)
         assert !p.s.setup.open
+    }
+}
+
+test "every state of the updates can be drawn" {
+    let version = bloodcast.updates.Version { major: 1, minor: 0 }
+    let macos = bloodcast.updates.Version { major: 30, minor: 0 }
+    for news in [bloodcast.updates.News.Unknown, .UpToDate, .Newer { version }, .NewerForLaterMacos { release: bloodcast.updates.Release { version, macos } }] {
+        for choice in [bloodcast.updates.Choice.NotAsked, .On, .Off] {
+            let s = shown()
+            s.settings.updates = choice
+            s.updates.news = news
+            let p = window(move s)
+            p.key(.Escape)
+            assert !p.s.setup.open
+        }
     }
 }
 
