@@ -187,8 +187,8 @@ Done when all of these have been seen working, or have a chosen workaround:
 - A background worker can wake the window with results.
 - Opening time, idle CPU and base memory are recorded.
 
-Status: working, with the shim. Live typing, Esc, closing with the shortcut and multiple displays still need
-the [check by hand](PLATFORM.md#still-to-check-by-hand).
+Status: all seen working, with the shim, except that multiple displays are
+[untested](PLATFORM.md#still-to-check-by-hand): only one was available.
 
 **1. App launcher.** App list, fuzzy search, icons, keyboard control, launch on Enter.
 Done when it can launch any installed app.

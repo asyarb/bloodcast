@@ -4,8 +4,8 @@ What a floating panel written in Blood 0.0.19 does on this Mac: M2, macOS 27.0, 
 display. Tested on 22 December 2026 by running the app.
 
 **The approach works.** `ui.app.Runner` is enough, so there is no need for the lower-level `ui.Window`
-loop. Two gaps needed an Objective-C shim, `shim_mac.m`. Typing into the live panel, Esc, and a second
-display still need [a check by hand](#still-to-check-by-hand).
+loop. Two gaps needed an Objective-C shim, `shim_mac.m`. Only a second display is
+[still untested](#still-to-check-by-hand).
 
 ## Results
 
@@ -14,11 +14,11 @@ display still need [a check by hand](#still-to-check-by-hand).
 | Shortcut fires while hidden, another app in front | Pass | Option+Space over TextEdit; the panel appeared and TextEdit stayed the front app |
 | Same, over a full-screen app | Pass | TextEdit in full screen, 11 opens; the panel was on screen each time |
 | Panel takes the keyboard | Pass | With the panel open, the test tool refused to type because focus had left TextEdit; a captured frame showed the cursor in the field |
-| Typing reaches the field | Untested live | Passes in a headless test that sends keys through the real view |
+| Typing reaches the field | Pass | Checked by hand by the user; also a headless test that sends keys through the real view |
 | Clicking elsewhere hides it | Pass | Clicked TextEdit; hidden every time |
-| Focus returns to the previous app | Pass after a click | Text typed next landed in TextEdit, windowed and full screen. After Esc or the shortcut: untested |
-| Esc hides it | Untested live | Passes in the same headless test |
-| The shortcut hides it when open | Untested live | Passes in a state test |
+| Focus returns to the previous app | Pass | After a click, text typed next landed in TextEdit, windowed and full screen. After Esc and the shortcut, checked by hand by the user |
+| Esc hides it | Pass | Checked by hand by the user; also in the same headless test |
+| The shortcut hides it when open | Pass | Checked by hand by the user; also in a state test |
 | Appears on the display with the pointer | Partly | Centred on the only display. **Multiple displays are untested** |
 | No Dock icon, including during launch | Pass, with the shim | Without it, the app was a regular Dock app for 155 to 482 ms in two launches. With it, never in four |
 | A worker can wake the window, without polling | Pass | The worker's result woke the sleeping main loop 504 ms after opening, 500 ms of which is a deliberate delay |
@@ -73,18 +73,6 @@ failed wake-up. The final build was launched again for the Dock check only.
 
 ## Still to check by hand
 
-Build and start it:
-
-```bash
-blood build && ./bloodcast
-```
-
-1. Click into any text field in another app, then press Option+Space. The panel should appear.
-2. Type a few words. They should appear in the panel. About half a second after opening, a line such as
-   "34 items in /Applications" should appear under the field; that is the worker's result.
-3. Press Esc. The panel should go, and typing should continue in the other app without a click.
-4. Press Option+Space twice. The panel should open, then close, and typing should again go to the other app.
-5. With a second display attached, move the pointer to each display and press Option+Space. The panel
-   should open on the display with the pointer.
-
-Press Ctrl+C in the terminal to quit.
+Only the second display is left. Run `blood build`, then type `./bloodcast` in a terminal. Move the pointer to
+each display and press Option+Space: the panel should open on the display with the pointer. Press Ctrl+C in
+the terminal to quit.
