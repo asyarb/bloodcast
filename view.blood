@@ -2,10 +2,12 @@
 namespace bloodcast.view
 
 pub const TOGGLE_HOTKEY: u32 = 1
+pub const CLIPS_HOTKEY: u32 = 2
 
 const ICON: f32 = 32.0
 const GLYPH: ui.Font = ui.Font { scale: 1.8461539, size_pt: 24.0 }
 const NAME: ui.Font = ui.Font { scale: 1.1538461, size_pt: 15.0 }
+const BODY: ui.Font = ui.Font { scale: 1.0, size_pt: 13.0 }
 const SMALL: ui.Font = ui.Font { scale: 0.9230769, size_pt: 12.0 }
 /// Room for a row's text: the panel less its margins (36), the icon (32) and the gaps (at least 30), rounded
 /// so the name and the folder never touch. Text wraps if it is given more than there is.
@@ -39,7 +41,7 @@ pub fn update(mut s: bloodcast.model.State, move msg: bloodcast.model.Msg, mut c
 
 pub fn draw(s: bloodcast.model.State, mut v: ui.View<bloodcast.model.Msg>) {
     let p = palette(s.dark)
-    keys(mut v)
+    keys(mut v, s)
     // The field shows its hint in its own text colour, so that is what fades while it is empty.
     let ink: Option<ui.Color> = .Some(if s.query.is_empty() { p.quiet } else { p.text })
     let clear: Option<ui.Color> = .Some(ui.Color.clear())
@@ -58,19 +60,34 @@ pub fn draw(s: bloodcast.model.State, mut v: ui.View<bloodcast.model.Msg>) {
     let quiet = v.style(ui.Style { font: NAME, color: .Some(p.quiet) })
     v.col("panel", ui.Box.fill()) { mut v =>
         v.row("search", search) { mut v =>
-            v.field("query", "Search apps, files, emoji and the web", s.query, ui.FieldSpec { h: .Fixed { pt: 34.0 }, style: field }) { move text => .Edit { text } }
+            v.field("query", hint(s.page), s.query, ui.FieldSpec { h: .Fixed { pt: 34.0 }, style: field }) { move text => .Edit { text } }
         }
         if !s.notice.is_empty() { message(mut v, "notice", s.notice, warning) }
+        lines(mut v, s, p)
         if !s.placeholder().is_empty() { message(mut v, "placeholder", s.placeholder(), quiet) }
         if !s.results.is_empty() { list(mut v, s, p) }
+        if !s.footer().is_empty() { footer(mut v, s.footer(), p) }
     }
     // Without this, a click on an empty part of the panel would take the keyboard from the text field.
     v.on_input { move e => if e.kind is .Down { .. } { .Send(.KeepTyping) } else { .Pass } }
 }
 
-fn keys(mut v: ui.View<bloodcast.model.Msg>) {
+fn hint(page: bloodcast.model.Page) -> str {
+    match page {
+        .Search => "Search apps, files, emoji and the web"
+        .Clips => "Search what you copied"
+        .About | .Options => "Clipboard history"
+    }
+}
+
+fn keys(mut v: ui.View<bloodcast.model.Msg>, s: bloodcast.model.State) {
     let plain = ui.Mods {}
     v.key(.Hotkey { id: TOGGLE_HOTKEY }, plain, .Toggle)
+    v.key(.Hotkey { id: CLIPS_HOTKEY }, plain, .ToggleClips)
+    if s.page is .Clips {
+        v.key(.Backspace, ui.Mods { cmd: true }, .Delete)
+        v.key(.Backspace, ui.Mods { cmd: true, shift: true }, .ShowOptions)
+    }
     v.key(.Escape, plain, .Dismiss)
     v.key(.Up, plain, .Up)
     v.key(.Down, plain, .Down)
@@ -86,6 +103,33 @@ fn message(mut v: ui.View<bloodcast.model.Msg>, key: str, text: str, style: ui.S
     let shown = fit(mut v, text, font, bloodcast.model.PANEL_W - 36.0)
     v.row(key, ui.Box { h: .Fixed { pt: bloodcast.model.MESSAGE_H }, align: .Center, pad: ui.Insets.xy(18.0, 0.0) }) { mut v =>
         v.text("text", shown, style)
+    }
+}
+
+/// Sentences above the list. Each is short enough for one line.
+fn lines(mut v: ui.View<bloodcast.model.Msg>, s: bloodcast.model.State, p: Palette) {
+    let all = s.lines()
+    if all.is_empty() { return }
+    let style = v.style(ui.Style { font: BODY, color: .Some(if s.lines_warn() { p.warning } else { p.text }) })
+    let h: ui.Sizing = .Fixed { pt: all.len().to_f32() * bloodcast.model.LINE_H + bloodcast.model.LINES_PAD }
+    v.col("lines", ui.Box { h, pad: ui.Insets.xy(18.0, 0.0) }) { mut v =>
+        for i in 0..all.len() {
+            let shown = fit(mut v, all[i], BODY, bloodcast.model.PANEL_W - 36.0)
+            v.row_ix(i, ui.Box { h: .Fixed { pt: bloodcast.model.LINE_H }, align: .Center }) { mut v => v.text("line", shown, style) }
+        }
+    }
+}
+
+/// The keys of the clipboard history. A click does what the second one does.
+fn footer(mut v: ui.View<bloodcast.model.Msg>, text: str, p: Palette) {
+    let style = v.style(ui.Style { font: SMALL, color: .Some(p.quiet) })
+    v.row("footer", ui.Box { h: .Fixed { pt: bloodcast.model.FOOTER_H }, pad: ui.Insets.xy(18.0, 0.0) }) { mut v => v.text("text", text, style) }
+    v.on_input { move e =>
+        match e.kind {
+            .Down { .. } => .Send(.KeepTyping)
+            .Up { button: .Left } => .Send(.ShowOptions)
+            _ => .Pass
+        }
     }
 }
 
@@ -129,7 +173,10 @@ fn picture(mut v: ui.View<bloodcast.model.Msg>, item: bloodcast.model.Item, p: P
     match item.kind {
         .App | .Folder | .File => v.icon("icon", item.path, size, ui.IconSpec { kind: .File, tint: native })
         .Emoji => v.icon("icon", item.path, size, ui.IconSpec { kind: .Emoji, tint: native })
-        .Web => v.icon("icon", "magnifyingglass", size, ui.IconSpec { kind: .Symbol, pt_size: 20.0, tint: .Color { color: p.text } })
+        .Web => symbol(mut v, "magnifyingglass", p)
+        .Clipboard => symbol(mut v, "doc.on.clipboard", p)
+        .Clip => symbol(mut v, if bloodcast.clipboard.is_link(item.name) { "link" } else { "text.alignleft" }, p)
+        .Choice => {}
         .Symbol => {
             let style = v.style(ui.Style { font: GLYPH, color: .Some(p.text) })
             v.row("icon", ui.Box { w: .Fixed { pt: ICON }, h: .Fixed { pt: ICON }, align: .Center, justify: .Center }) { mut v =>
@@ -137,6 +184,10 @@ fn picture(mut v: ui.View<bloodcast.model.Msg>, item: bloodcast.model.Item, p: P
             }
         }
     }
+}
+
+fn symbol(mut v: ui.View<bloodcast.model.Msg>, name: str, p: Palette) {
+    v.icon("icon", name, ui.Size { w: ICON, h: ICON }, ui.IconSpec { kind: .Symbol, pt_size: 20.0, tint: .Color { color: p.text } })
 }
 
 /// A click acts when the button comes up on the same row, as buttons do.

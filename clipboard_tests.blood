@@ -1,0 +1,195 @@
+namespace bloodcast.clipboard.tests
+
+const DIR: str = "/data/Bloodcast"
+const FOLDER: str = "/data/Bloodcast/clipboard.noindex"
+const DAY: u64 = 86400000
+
+/// The clips after these texts are copied, one a second, the last one at `now`.
+pub fn copied(texts: [str], now: u64) -> bloodcast.clipboard.Clips {
+    let c = bloodcast.clipboard.Clips {}
+    for i in 0..texts.len() { let _ = c.add(texts[i], now - (texts.len() - 1 - i) * 1000) }
+    c
+}
+
+priv fn texts_of(c: bloodcast.clipboard.Clips) -> Vec<str> { [i.text.clone() for i in c.items] }
+
+priv fn found(c: bloodcast.clipboard.Clips, query: str) -> Vec<str> { [c.items[i].text.clone() for i in c.search(query)] }
+
+priv fn do_all(chores: [bloodcast.clipboard.Chore]) -> bool needs { std.sys.Fs } {
+    chores.all { c => bloodcast.clipboard.carry_out(c, DIR) }
+}
+
+test "the newest copy comes first, and copying something again moves it to the top" {
+    let c = copied(["one", "two", "three"], 10000)
+    assert texts_of(c) == ["three", "two", "one"]
+    let old = c.items[2].name()
+    let chores = c.add("one", 20000)
+    assert texts_of(c) == ["one", "three", "two"]
+    assert c.items[0].at == 20000
+    assert chores == [.Write { name: c.items[0].name(), text: "one" }, .Remove { name: old }]
+}
+
+test "texts that differ only in case or spaces are different" {
+    assert copied(["a", "A", "a "], 10000).items.len() == 3
+}
+
+test "empty, blank and very long texts are not kept" {
+    let c = bloodcast.clipboard.Clips {}
+    for text in ["", " ", "\n\t \r\n", "\u{0}", "\u{feff}"] { assert c.add(text, 1).is_empty() }
+    let longest = "x".repeat(bloodcast.clipboard.MAX_TEXT)
+    assert c.add("${longest}y", 1).is_empty()
+    assert c.items.is_empty()
+    assert c.add(longest, 1).len() == 1
+    assert c.items[0].text.len() == bloodcast.clipboard.MAX_TEXT
+}
+
+test "text is kept exactly, and its preview is one tidy line" {
+    let text = "  first line\r\n\tsecond\n\n日本語 é 🚀👩‍💻  "
+    let c = copied([text.clone()], 10000)
+    assert c.items[0].text == text
+    assert c.items[0].preview == "first line second 日本語 é 🚀👩‍💻"
+    assert bloodcast.clipboard.preview("a\u{202e}b\u{7}c") == "ab c"
+    assert bloodcast.clipboard.preview("é".repeat(5000)) == "é".repeat(160)
+}
+
+test "only a web address by itself counts as a link" {
+    assert bloodcast.clipboard.is_link(bloodcast.clipboard.preview("https://example.com/a?b=c\n"))
+    assert !bloodcast.clipboard.is_link(bloodcast.clipboard.preview("see https://example.com"))
+    assert !bloodcast.clipboard.is_link(bloodcast.clipboard.preview("https://example.com and more"))
+}
+
+test "the 501st item pushes out the oldest" {
+    let c = bloodcast.clipboard.Clips {}
+    for i in 0..500 { let _ = c.add("item $i", 1000 + i) }
+    assert c.items.len() == 500
+    let oldest = c.items[499].name()
+    let chores = c.add("one more", 5000)
+    assert c.items.len() == 500
+    assert c.items[499].text == "item 1"
+    assert chores[1] == .Remove { name: oldest }
+}
+
+test "items go after thirty days, and not before" {
+    let c = copied(["old", "newer"], 10000)
+    assert c.expire(9000 + 30 * DAY).is_empty()
+    assert c.expire(9001 + 30 * DAY).len() == 1
+    assert texts_of(c) == ["newer"]
+    // Copying it again starts its time anew.
+    let _ = c.add("newer", 20 * DAY)
+    assert c.expire(49 * DAY).is_empty()
+}
+
+test "a clock that was set back neither changes the order nor removes anything" {
+    let c = copied(["one"], 100 * DAY)
+    let _ = c.add("two", 1)
+    assert texts_of(c) == ["two", "one"]
+    assert c.items[0].at > c.items[1].at
+}
+
+test "search needs every word, anywhere, in any case" {
+    let c = copied(["Meeting notes\nfor Élan Ltd", "élan vital", "https://example.com/Notes", "ΑΘΗΝΑ and 東京"], 10000)
+    assert found(c, "NOTES").len() == 2
+    assert found(c, "notes meeting") == ["Meeting notes\nfor Élan Ltd"]
+    assert found(c, "élan").len() == 2
+    assert found(c, "ÉLAN").len() == 2
+    assert found(c, "αθηνα") == ["ΑΘΗΝΑ and 東京"]
+    assert found(c, "東京") == ["ΑΘΗΝΑ and 東京"]
+    assert found(c, "nothing here").is_empty()
+    assert found(c, "  ").len() == 4
+}
+
+test "how long ago is said in whole units" {
+    let now = 100 * DAY
+    assert bloodcast.clipboard.ago(now + 5, now) == "Just now"
+    assert bloodcast.clipboard.ago(now - 59999, now) == "Just now"
+    assert bloodcast.clipboard.ago(now - 60000, now) == "1 min ago"
+    assert bloodcast.clipboard.ago(now - 3600000, now) == "1 hour ago"
+    assert bloodcast.clipboard.ago(now - 2 * 3600000, now) == "2 hours ago"
+    assert bloodcast.clipboard.ago(now - DAY, now) == "1 day ago"
+    assert bloodcast.clipboard.ago(now - 29 * DAY, now) == "29 days ago"
+}
+
+test "what is saved is what is loaded, in the same order" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null } {
+        assert bloodcast.clipboard.load(DIR, 1) == bloodcast.clipboard.Clips {}
+        assert !std.sys.Fs.exists(DIR)?
+        let c = bloodcast.clipboard.Clips {}
+        for text in ["one", "two\r\nlines", "日本 🚀", "one"] { assert do_all(c.add(text, 5000)) }
+        assert bloodcast.clipboard.load(DIR, 6000) == c
+        assert bloodcast.clipboard.count(DIR) == 3
+        assert do_all(c.remove(c.items[1].name()))
+        assert bloodcast.clipboard.load(DIR, 6000) == c
+        assert do_all([.Clear])
+        assert !std.sys.Fs.exists(FOLDER)?
+        // Clearing nothing, and removing what is gone, are not failures.
+        assert do_all([.Clear, .Remove { name: "1-2.clip" }])
+    }
+}
+
+test "the limits hold for what was saved, too" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null } {
+        for i in 0..510 {
+            let clip = bloodcast.clipboard.Clip.new("item $i", 1000 + i)
+            assert do_all([.Write { name: clip.name(), text: clip.text.clone() }])
+        }
+        let c = bloodcast.clipboard.load(DIR, 2000)
+        assert c.items.len() == 500
+        assert c.items[0].text == "item 509"
+        assert bloodcast.clipboard.count(DIR) == 500
+        // While the history is off, nothing is loaded, but the time limit still holds.
+        bloodcast.clipboard.sweep(DIR, 1000 + 400 + 30 * DAY)
+        assert bloodcast.clipboard.count(DIR) == 110
+        assert bloodcast.clipboard.load(DIR, 40 * DAY).items.is_empty()
+        assert std.sys.Fs.list(FOLDER)?.is_empty()
+    }
+}
+
+test "a damaged item is set aside, and the others stay" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null } {
+        let c = copied(["one", "two", "three"], 10000)
+        for i in c.items { assert do_all([.Write { name: i.name(), text: i.text.clone() }]) }
+        let bad = c.items[1].name()
+        for bytes in ["tw", "", "\u{0}\u{1}"] {
+            std.sys.write_text("$FOLDER/$bad", bytes)?
+            assert texts_of(bloodcast.clipboard.load(DIR, 10000)) == ["three", "one"]
+            assert std.sys.Fs.read_text("$FOLDER/$bad.damaged")? == bytes
+        }
+        std.sys.Fs.write("$FOLDER/$bad", [255, 254])?
+        std.sys.write_text("$FOLDER/nonsense.clip", "x")?
+        // What an interrupted save leaves behind goes, because nobody could ever delete it otherwise.
+        std.sys.write_text("$FOLDER/.$bad.123.tmp", "half of a te")?
+        assert texts_of(bloodcast.clipboard.load(DIR, 10000)) == ["three", "one"]
+        assert std.sys.Fs.list(FOLDER)?.len() == 4
+        assert do_all([.Clear])
+        assert !std.sys.Fs.exists(FOLDER)?
+    }
+}
+
+test "stopping between the two halves of moving an item to the top loses nothing" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null } {
+        let c = copied(["one", "two"], 10000)
+        for i in c.items { assert do_all([.Write { name: i.name(), text: i.text.clone() }]) }
+        let chores = c.add("one", 20000)
+        assert do_all(chores[..1])
+        assert bloodcast.clipboard.count(DIR) == 3
+        assert bloodcast.clipboard.load(DIR, 20000) == c
+        assert bloodcast.clipboard.count(DIR) == 2
+    }
+}
+
+/// The permissions of the folder and of an item.
+priv fn modes(dir: str) -> (u16, u16) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let clip = bloodcast.clipboard.Clip.new("made up", 1000)
+    let _ = bloodcast.clipboard.carry_out(.Write { name: clip.name(), text: "made up" }, dir)
+    let folder = std.path.join(dir, "clipboard.noindex")
+    (std.sys.Fs.stat(folder)?.mode & 511, std.sys.Fs.stat(std.path.join(folder, clip.name()))?.mode & 511)
+}
+
+test "on a real disk, only the user can read the items" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("bloodcast")?
+        let got = try modes(t.path())
+        std.r#test.TempDir.close(move t)?
+        assert got? == (448, 384)
+    }
+}

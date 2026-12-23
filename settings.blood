@@ -1,0 +1,53 @@
+/// The user's choices: what they are, and loading and saving them.
+///
+/// To add one, give `Settings` a field with a default and read it in `decode`. A file without the field then still
+/// loads, and an older Bloodcast ignores a field it does not know, though it drops it at its next save.
+namespace bloodcast.settings
+
+@derive(Copy, Eq, Show, std.Json)
+pub struct Settings {
+    pub version: u64 = VERSION
+    /// Whether what is copied is recorded.
+    pub clipboard: bool = false
+}
+
+/// Goes up only when an older Bloodcast would misread the file.
+pub const VERSION: u64 = 1
+
+const MAX_FILE: u64 = 65536
+const FILE: str = "settings.json"
+const DAMAGED: str = "settings.damaged.json"
+
+/// Fails on anything that is not a settings file of this version.
+pub fn decode(bytes: [u8]) -> Settings fails { std.json.Bad, bloodcast.history.Damaged } {
+    let v: std.json.Value = std.json.decode_bytes(bytes)?
+    let file = std.json.Cursor.new(bytes)
+    if file.field("version")?.as_u64()? != VERSION { fail bloodcast.history.Damaged {} }
+    Settings { clipboard: if v.get_view("clipboard") is .Some(_) { file.field("clipboard")?.as_bool()? } else { false } }
+}
+
+/// The settings saved in `dir`. Without a file, or with a damaged one, which is set aside, they are the standard ones,
+/// so nothing is recorded that the user has not clearly asked for.
+pub fn load(dir: str) -> Settings needs { std.sys.Fs, std.sys.Stdio } {
+    try {
+        let bytes = std.sys.Fs.read_regular_bounded(std.path.join(dir, FILE), MAX_FILE)?
+        decode(bytes)?
+    } catch {
+        std.sys.IoError { kind, .. } => {
+            if !(kind is .NotFound) { bloodcast.history.set_aside(dir, FILE, DAMAGED) }
+            Settings {}
+        }
+        std.json.Bad { .. } => {
+            bloodcast.history.set_aside(dir, FILE, DAMAGED)
+            Settings {}
+        }
+        bloodcast.history.Damaged {} => {
+            bloodcast.history.set_aside(dir, FILE, DAMAGED)
+            Settings {}
+        }
+    }
+}
+
+pub fn save(s: Settings, dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    bloodcast.history.replace_file(dir, FILE, std.json.encode(s))?
+}

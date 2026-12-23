@@ -157,3 +157,53 @@ test "a long location keeps its last folders" {
     }
     assert drawn
 }
+
+/// A panel with the clipboard history on and open, and these texts in it, the newest last.
+priv fn with_clips(texts: [str]) -> Panel {
+    let p = opened(["Alpha"])
+    p.s.now = 1000000
+    p.s.set_settings(bloodcast.settings.Settings { clipboard: true }, 0)
+    p.s.set_clips(bloodcast.clipboard.tests.copied(texts, 1000000000))
+    p.key(.Hotkey { id: bloodcast.view.CLIPS_HOTKEY })
+    p
+}
+
+test "in the clipboard history, keys search, delete, and open the options" {
+    let p = with_clips(["red apple", "green pear", "red pear"])
+    assert p.s.page is .Clips
+    p.type_text("red")
+    assert p.s.results.len() == 2
+    p.send(ui.Input.Key { key: .Backspace, mods: ui.Mods { cmd: true } })
+    assert p.s.query == "red"
+    assert p.s.clips.items.len() == 2
+    p.send(ui.Input.Key { key: .Backspace, mods: ui.Mods { cmd: true, shift: true } })
+    assert p.s.page is .Options && p.s.clips.items.len() == 2
+    p.key(.Escape)
+    assert p.s.page is .Clips
+    p.key(.Down)
+    p.key(.Enter)
+    assert p.s.phase is .Hidden
+    assert p.s.requests[0].item.name == "red apple"
+}
+
+test "in the ordinary search, Cmd+Backspace still belongs to the text field" {
+    let p = opened(["Alpha"])
+    p.type_text("al")
+    p.send(ui.Input.Key { key: .Backspace, mods: ui.Mods { cmd: true } })
+    assert p.s.query == ""
+}
+
+test "the line below the history opens the options, and typing still works after it" {
+    let p = with_clips(["one"])
+    p.click(200.0, p.s.height() - 16.0)
+    assert p.s.page is .Options
+    p.type_text("o")
+    assert p.s.page is .Clips && p.s.results.len() == 1
+}
+
+test "a click in the options does what the row says" {
+    let p = with_clips(["one"])
+    p.click(200.0, p.s.height() - 16.0)
+    p.click(200.0, row_y(1))
+    assert p.s.clips.items.is_empty()
+}

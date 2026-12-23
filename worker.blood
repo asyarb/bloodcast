@@ -23,6 +23,16 @@ pub enum Outcome {
     History { history: bloodcast.history.History }
     /// An action worked, and the pick is already saved.
     Picked { pick: bloodcast.history.Pick }
+    /// The user's settings, and how many clipboard items are saved. Sent once, at launch.
+    Settings { settings: bloodcast.settings.Settings, saved: u64 }
+    /// The saved clipboard items. Sent after each `Chore.Load`.
+    Clips { clips: bloodcast.clipboard.Clips }
+    /// Something was copied in another app. `at` is in milliseconds since 1970.
+    Copied { epoch: u64, text: str, at: u64 }
+    /// What macOS lets Bloodcast do with the clipboard. Sent when watching starts, and when it changes.
+    Access { access: bloodcast.clipboard.Access }
+    /// Whether copies can be saved. Sent when that changes.
+    Saving { works: bool }
     /// An action failed; `message` is for the user.
     Failed { message: str }
 }
@@ -211,7 +221,7 @@ fn save_files(ix: bloodcast.index.Index, dir: str, rules: bloodcast.files.Rules)
     }
 }
 
-/// The installed apps under the names Finder shows, sorted.
+/// The installed apps under the names Finder shows, and Bloodcast's own clipboard history, sorted.
 fn scan_apps(home: str) -> Outcome needs { std.sys.Fs, bloodcast.mac.Names } {
     let items = bloodcast.apps.scan(home)
     for item in mut items {
@@ -221,12 +231,13 @@ fn scan_apps(home: str) -> Outcome needs { std.sys.Fs, bloodcast.mac.Names } {
         if !shown.is_empty() { item.name = bloodcast.apps.without_suffix(shown, ".app") }
     }
     bloodcast.apps.separate_twins(mut items)
+    items.push(bloodcast.model.clipboard_item())
     bloodcast.apps.sort(mut items)
     .Apps { items }
 }
 
 /// `false` if the main loop could not be woken: no result would ever be seen, so there is no point going on.
-fn deliver(results: std.sync.Channel<Outcome>, wake: std.os.Fd, move outcome: Outcome) -> bool needs { std.os.Libc } {
+pub fn deliver(results: std.sync.Channel<Outcome>, wake: std.os.Fd, move outcome: Outcome) -> bool needs { std.os.Libc } {
     let _ = results.send(move outcome)
     std.os.write_all(wake, [1]) catch { std.os.Errno { .. } => return false }
     true

@@ -1,0 +1,185 @@
+/// The two threads behind the clipboard history. One watches the clipboard while the history is on; the other keeps the
+/// saved items and the settings. They are apart because reading the clipboard can wait for the user, and deleting must
+/// not wait for that. What is kept is decided by the main loop, which holds the only copy of the history in memory.
+namespace bloodcast.recorder
+
+pub enum Order {
+    /// Record what is copied from now on. `epoch` comes back with every copy, so that one from before the history was
+    /// cleared or turned off can be told apart.
+    Watch { epoch: u64 }
+    Stop
+}
+
+/// What the main loop tells the threads without waiting for them.
+pub struct Signs {
+    /// The clipboard's counter after Bloodcast's own last copy, or `COPYING` during one.
+    pub own: std.sync.Atomic<i64>
+    /// When the panel was last hidden, on the clock of `std.sys.Clock.now`.
+    pub hidden_at: std.sync.Atomic<u64>
+}
+
+pub const COPYING: i64 = -1
+
+pub fn Signs.new() -> Signs { Signs { own: std.sync.Atomic.new(-2), hidden_at: std.sync.Atomic.new(0) } }
+
+/// macOS does not announce copies, so the counter is compared this often.
+const CHECK_EVERY_NS: u64 = 500000000
+
+/// A result makes the hidden panel draw. Within a few hundredths of a second after hiding, that would delay its next
+/// opening by up to a second; see "Drawing while hidden" in docs/PLATFORM.md.
+const SETTLE_NS: u64 = 100000000
+
+/// How often to look for items that have become too old.
+const SWEEP_EVERY_NS: u64 = 3600000000000
+
+/// `bloodcast.mac.Clipboard`, in a form that tests can stand in for.
+pub shareable service Contents {
+    fn count() -> i64
+    fn access() -> i32
+    fn skip()
+    fn read(mut out: [u8]) -> i64
+}
+
+pub layer General: Contents needs { bloodcast.mac.Clipboard } {
+    fn count() -> i64 { bloodcast.mac.Clipboard.count() }
+    fn access() -> i32 { bloodcast.mac.Clipboard.access() }
+    fn skip() { bloodcast.mac.Clipboard.skip() }
+    fn read(mut out: [u8]) -> i64 { bloodcast.mac.Clipboard.read(mut out) }
+}
+
+/// What the watcher remembers between two checks.
+pub struct Watching {
+    pub epoch: u64
+    /// The counter up to which everything has been dealt with.
+    pub seen: i64
+    /// `.None` before the first check.
+    pub access: Option<bloodcast.clipboard.Access> = .None
+    /// macOS said that it had not asked yet, and then handed nothing over.
+    pub refused: bool = false
+}
+
+/// Watches the clipboard between `.Watch` and `.Stop`, and sleeps without waking up otherwise.
+pub fn watch(
+    orders: std.sync.Channel<Order>,
+    results: std.sync.Channel<bloodcast.worker.Outcome>,
+    wake: std.os.Fd,
+    signs: Signs,
+) needs { std.sys.Clock, std.os.Libc, Contents } {
+    loop {
+        let order = orders.recv() catch { std.sync.ChannelClosed { .. } => return }
+        loop {
+            let .Watch { epoch } = order else { break }
+            let w = Watching.start(epoch)
+            let text = std.bytes.Bytes.zeroed(bloodcast.clipboard.MAX_TEXT)
+            loop {
+                for o in w.check(mut text, signs) {
+                    settle(signs)
+                    if !bloodcast.worker.deliver(results, wake, o.clone()) { return }
+                }
+                match move orders.recv_timeout(CHECK_EVERY_NS) {
+                    .Ok(next) => {
+                        order = next
+                        break
+                    }
+                    .Err(.Timeout) => {}
+                    .Err(.Closed) => return
+                }
+            }
+        }
+    }
+}
+
+/// Starts after whatever is on the clipboard now: only what is copied from here on was meant to be recorded.
+pub fn Watching.start(epoch: u64) -> Watching needs { Contents } {
+    let seen = Contents.count()
+    Contents.skip()
+    Watching { epoch, seen }
+}
+
+/// One check. Reads only if something was copied, not by Bloodcast itself, and macOS lets it.
+pub fn Watching.check(mut w: Watching, mut text: std.bytes.Bytes, signs: Signs) -> Vec<bloodcast.worker.Outcome> needs { std.sys.Clock, Contents } {
+    let out: Vec<bloodcast.worker.Outcome> = []
+    w.look_up_access(mut out)
+    let count = Contents.count()
+    if count == w.seen { return out }
+    let own = signs.own.load(.Acquire)
+    if own == COPYING { return out }
+    let allowed = if w.access is .Some(a) { a.may_read() } else { false }
+    if own == count || !allowed {
+        w.seen = count
+        Contents.skip()
+        return out
+    }
+    let len = Contents.read(mut text.slice_mut(0, bloodcast.clipboard.MAX_TEXT))
+    if len == -1 { return out }
+    w.seen = count
+    if len == -2 && w.access == .Some(.Unasked) { w.refused = true }
+    if len > 0 {
+        let copied = std.text.from_utf8_lossy(text.view_of()[..len.to_u64()])
+        out.push(.Copied { epoch: w.epoch, text: copied, at: now_ms() })
+    }
+    // The first read is what makes macOS ask, and the answer changes this.
+    w.look_up_access(mut out)
+    out
+}
+
+priv fn Watching.look_up_access(mut w: Watching, mut out: Vec<bloodcast.worker.Outcome>) needs { Contents } {
+    let now: bloodcast.clipboard.Access = match Contents.access() {
+        0 => if w.refused { .Denied } else { .Unasked }
+        1 => .Asks
+        3 => .Denied
+        _ => .Allowed
+    }
+    if w.access == .Some(now) { return }
+    w.access = .Some(now)
+    out.push(.Access { access: now })
+}
+
+/// The time in milliseconds since 1970, as the clipboard history counts it.
+pub fn now_ms() -> u64 needs { std.sys.Clock } { std.num.max(std.sys.Clock.wall().ns, 0).to_u64() / 1000000 }
+
+priv fn settle(signs: Signs) needs { std.sys.Clock } {
+    let until = signs.hidden_at.load(.Acquire) + SETTLE_NS
+    let now = std.sys.Clock.now()
+    if now < until { std.sys.Clock.sleep(std.time.nanos(until - now)) }
+}
+
+/// Tells the main loop the settings, then does its chores, in order, until `chores` is closed.
+pub fn keep(
+    chores: std.sync.Channel<bloodcast.clipboard.Chore>,
+    results: std.sync.Channel<bloodcast.worker.Outcome>,
+    wake: std.os.Fd,
+    dir: str,
+    signs: Signs,
+) needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.os.Libc } {
+    bloodcast.clipboard.sweep(dir, now_ms())
+    if !bloodcast.worker.deliver(results, wake, .Settings { settings: bloodcast.settings.load(dir), saved: bloodcast.clipboard.count(dir) }) { return }
+    let saving = true
+    loop {
+        let news: Option<bloodcast.worker.Outcome> = match move chores.recv_timeout(SWEEP_EVERY_NS) {
+            .Err(.Closed) => return
+            .Err(.Timeout) => {
+                bloodcast.clipboard.sweep(dir, now_ms())
+                .None
+            }
+            .Ok(.Load) => .Some(.Clips { clips: bloodcast.clipboard.load(dir, now_ms()) })
+            .Ok(chore) => {
+                let done = bloodcast.clipboard.carry_out(chore, dir)
+                match chore {
+                    .Write { .. } => {
+                        let changed = done != saving
+                        saving = done
+                        if changed { .Some(.Saving { works: done }) } else { .None }
+                    }
+                    .Remove { .. } | .Clear => if done { .None } else { .Some(.Failed { message: "Could not delete everything from the disk. Some clipboard text is still saved." }) }
+                    .SaveSettings { .. } => if done { .None } else { .Some(.Failed { message: "Could not save this choice. It will be forgotten when Bloodcast quits." }) }
+                    .Load => .None
+                }
+            }
+        }
+        if move news is .Some(o) {
+            settle(signs)
+            if !bloodcast.worker.deliver(results, wake, move o) { return }
+        }
+    }
+}
