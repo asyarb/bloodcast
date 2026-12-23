@@ -12,6 +12,7 @@ pub struct Settings {
     pub excluded: Vec<str> = []
     pub welcomed: bool = false
     pub refused: Vec<str> = []
+    pub menu_bar_icon: bool = true
     pub updates: bloodcast.updates.Choice = .NotAsked
     pub updates_checked: u64 = 0
 }
@@ -43,6 +44,7 @@ pub fn decode(bytes: [u8]) -> Settings fails { std.json.Bad, bloodcast.history.D
     if file.opt_field("excluded")? is .Some(c) { s.excluded = texts(c)? }
     if file.opt_bool("welcomed")? is .Some(yes) { s.welcomed = yes }
     if file.opt_field("refused")? is .Some(c) { s.refused = texts(c)? }
+    if file.opt_bool("menu_bar_icon")? is .Some(on) { s.menu_bar_icon = on }
     if file.opt_str("updates")? is .Some(name) { s.updates = updates_choice(name) }
     if file.opt_field("updates_checked")? is .Some(c) { s.updates_checked = c.as_u64()? }
     s

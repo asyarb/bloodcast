@@ -56,6 +56,7 @@ pub extern service Shim {
     fn install_problem() -> i32 = "bloodcast_install_problem"
     fn was_started_by_update() -> i32 = "bloodcast_was_started_by_update"
     fn update_answer(mut out: [u8]) -> i64 = "bloodcast_update_answer"
+    fn show_menu_bar_icon(on: i32) = "bloodcast_show_menu_bar_icon"
     fn offer_update_in_menu(title: [u8]) = "bloodcast_offer_update_in_menu"
 }
 

@@ -44,6 +44,7 @@ test "every choice is kept" {
             excluded: ["Movies", "Work/old \"stuff\""]
             welcomed: true
             refused: ["Desktop"]
+            menu_bar_icon: false
             updates: .Off
             updates_checked: 1766450000
         }
@@ -57,7 +58,7 @@ test "a file from milestone 5 keeps its choice, and gets the new standard ones" 
     assert s == bloodcast.settings.Settings { clipboard: true }
     assert s.shortcut.is_same_whatever_the_key_is_called(bloodcast.keys.cmd_space())
     assert s.search_engine().name == "Google"
-    assert !s.welcomed
+    assert !s.welcomed && s.menu_bar_icon
 }
 
 test "looking for updates is neither on nor off until the user has chosen" {

@@ -237,6 +237,18 @@ test "login is asked of macOS only where it can work" {
     assert s.setup.errands == [.SetLogin { on: true }, .SetLogin { on: false }]
 }
 
+test "the menu bar icon shows until it is hidden, and the window opens without it" {
+    let s = shown()
+    assert s.settings.menu_bar_icon
+    send(mut s, .FlipMenuBarIcon)
+    assert !s.settings.menu_bar_icon && saves(s) == 1
+    send(mut s, .Close)
+    send(mut s, .Show)
+    assert s.setup.open
+    send(mut s, .FlipMenuBarIcon)
+    assert s.settings.menu_bar_icon && saves(s) == 2
+}
+
 test "nothing looks for updates until the user says so" {
     let s = shown()
     assert s.settings.updates is .NotAsked && s.setup.errands.is_empty()
@@ -311,14 +323,18 @@ test "with the keyboard, deleting takes a deliberate step to the second button" 
 }
 
 test "the ordinary window needs no scrolling, so the keyboard reaches every button" {
-    let p = window(shown())
-    p.key(.Tab)
-    p.back()
-    p.key(.Enter)
-    assert p.s.quitting
-    p.back()
-    p.key(.Enter)
-    assert p.s.setup.errands == [.LookForUpdate]
+    for icon in [true, false] {
+        let s = shown()
+        s.settings.menu_bar_icon = icon
+        let p = window(move s)
+        p.key(.Tab)
+        p.back()
+        p.key(.Enter)
+        assert p.s.quitting
+        p.back()
+        p.key(.Enter)
+        assert p.s.setup.errands == [.LookForUpdate]
+    }
 }
 
 test "every state of the window can be drawn, light and dark" {
