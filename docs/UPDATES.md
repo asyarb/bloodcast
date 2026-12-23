@@ -1,7 +1,8 @@
 # Plan: updating Bloodcast from within
 
-**Status: approved, with the suggested answer to each question. Steps 1 and 2 are built, step 3 is not.** Written in December 2026
-for version 0.1.0.
+**Status: approved, with the suggested answer to each question. Steps 1 and 2 are built, and the first rehearsal of step 3 worked.** Written in
+December 2026 for version 0.1.0. Still open: whether permissions and **Open at login** survive an update, an account that is not an
+administrator, and the first real update from GitHub.
 
 ## Recommendation
 
@@ -251,8 +252,13 @@ only read or copied:
 - `ditto` keeps an archive entry named `../` inside the target folder. It does create links that point elsewhere.
 - The scheduler works in a program without a bundle, and used 8 ms of CPU in 50 s, start included.
 
-**Documented, not tried:** App Management's rule for the same team, permissions kept across versions, GitHub's address for the latest
-release with our own files.
+**Rehearsed on 23 December 2026**, with two notarized test versions that read from a server on the same Mac:
+
+- 0.1.1 replaced itself with 0.1.2 and restarted, first in a throwaway home folder and then in `/Applications`.
+- App Management keeps other programs from changing the signed app, but lets it replace itself when macOS started it. Started from a
+  terminal, the app counts as the terminal, so it says that this account may not replace it.
+
+**Documented, not tried:** permissions kept across versions, and GitHub's address for the latest release with our own files.
 
 **Assumed:** that the login item survives the swap; that a translocated app is always on a read-only disk (Apple
 [offers no supported way to tell](https://developer.apple.com/forums/thread/724969)). Step 3 settles the first.
