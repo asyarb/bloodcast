@@ -36,6 +36,7 @@ pub enum Errand {
     Visit { place: Place }
     ForgetUsage
     Reindex
+    LookForUpdate
 }
 
 @derive(Copy, Eq, Show)
@@ -81,6 +82,9 @@ pub enum Msg {
     Delete { what: Doomed }
     FlipLogin
     Visit { place: Place }
+    LookForUpdates { daily: bool }
+    CheckNow
+    OpenDownloadPage
     Tick
 }
 
@@ -164,8 +168,24 @@ pub fn update(mut s: bloodcast.model.State, move msg: Msg) {
             }
         }
         .Visit { place } => s.setup.errands.push(.Visit { place })
+        .LookForUpdates { daily } => {
+            s.settings.updates = if daily { .On } else { .Off }
+            s.save_settings()
+            if daily { check_now(mut s) }
+        }
+        .CheckNow => check_now(mut s)
+        .OpenDownloadPage => if s.updates.newer() is .Some(v) {
+            let page = bloodcast.model.Item { kind: .Web, name: "Download page", path: v.page(), detail: "" }
+            s.requests.push(bloodcast.model.Request { action: .Open, item: page, query: "" })
+        }
         .Tick => if s.setup.look is .Not { s.setup.look = .Briefly }
     }
+}
+
+fn check_now(mut s: bloodcast.model.State) {
+    if s.updates.user_waits { return }
+    s.updates.start()
+    s.setup.errands.push(.LookForUpdate)
 }
 
 fn complain(mut s: bloodcast.model.State, which: Which, problem: str) {

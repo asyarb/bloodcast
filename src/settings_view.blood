@@ -1,7 +1,7 @@
 namespace bloodcast.settings_view
 
 pub const W: f32 = 600.0
-pub const H: f32 = 660.0
+pub const H: f32 = 720.0
 
 const COVERED_BY_TITLE_BAR_H: f32 = 36.0
 const MARGIN: f32 = 20.0
@@ -256,12 +256,37 @@ fn general(mut v: ui.View<bloodcast.model.Msg>, s: bloodcast.model.State, p: Pal
         row(mut v, "usage", "What you picked, and what you typed to find it", if count == 0 { "Nothing yet. This is what puts your results in order." } else { "This puts your results in order, and stays on this Mac." }, p) { mut v =>
             if count > 0 { doom(mut v, .Usage, "Forget…", s, p) }
         }
-        divider(mut v, "quit line", p)
-        row(mut v, "quit", "Bloodcast ${VERSION}", "Closing this window leaves it running.", p) { mut v => button_for(mut v, "quit", "Quit Bloodcast", p, .Quit) }
+        divider(mut v, "updates line", p)
+        updates(mut v, s, p)
     }
 }
 
 pub const VERSION: str = "0.1.0"
+
+const WHAT_GITHUB_SEES: str = "This asks GitHub, which sees your internet address, but nothing about what you do in Bloodcast."
+
+fn updates(mut v: ui.View<bloodcast.model.Msg>, s: bloodcast.model.State, p: Palette) {
+    let not_asked = s.settings.updates is .NotAsked
+    row(mut v, "updates", if not_asked { "Look for updates once a day?" } else { "Look for updates once a day" }, WHAT_GITHUB_SEES, p) { mut v =>
+        if not_asked {
+            button(mut v, "no", "No", p, .LookForUpdates { daily: false })
+            button(mut v, "yes", "Yes", p, .LookForUpdates { daily: true })
+        } else {
+            let daily = s.settings.updates is .On
+            toggle(mut v, "toggle", "Look for updates once a day", daily, p, .LookForUpdates { daily: !daily })
+        }
+    }
+    divider(mut v, "version line", p)
+    let news = s.updates.text()
+    row(mut v, "version", "Bloodcast ${VERSION}", if news.is_empty() { "Closing this window leaves it running." } else { news }, p) { mut v =>
+        if s.updates.newer() is .Some(_) {
+            button(mut v, "page", "Open Download Page", p, .OpenDownloadPage)
+        } else {
+            button(mut v, "check", "Check Now", p, .CheckNow)
+        }
+        button_for(mut v, "quit", "Quit Bloodcast", p, .Quit)
+    }
+}
 
 fn doom(mut v: ui.View<bloodcast.model.Msg>, what: bloodcast.setup.Doomed, label: str, s: bloodcast.model.State, p: Palette) {
     let keeps_the_keyboard = "ask"

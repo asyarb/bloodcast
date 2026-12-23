@@ -1,0 +1,117 @@
+namespace bloodcast.updates
+
+pub const NEWEST_RELEASE: str = "https://github.com/asyarb/bloodcast/releases/latest/download/update.json"
+const RELEASE_PAGES: str = "https://github.com/asyarb/bloodcast/releases/tag/v"
+
+@derive(Copy, Eq, Show, std.Json)
+pub enum Choice {
+    NotAsked
+    On
+    Off
+}
+
+@derive(Copy, Eq, Show)
+pub struct Version { pub major: u64, pub minor: u64, pub patch: u64 = 0 }
+
+@derive(Copy, Eq, Show)
+pub struct Release { pub version: Version, pub macos: Version }
+
+@derive(Copy, Eq, Show)
+pub enum News {
+    Unknown
+    UpToDate
+    Newer { version: Version }
+    NewerForLaterMacos { release: Release }
+}
+
+@derive(Copy, Eq, Show)
+pub struct Updates {
+    pub news: News = .Unknown
+    pub user_waits: bool = false
+    pub user_waited_in_vain: bool = false
+}
+
+const MOST_DIGITS: u64 = 6
+
+priv fn number(text: str) -> Option<u64> {
+    let has_leading_zero = text.len() > 1 && text.starts_with("0")
+    if text.is_empty() || text.len() > MOST_DIGITS || has_leading_zero { return .None }
+    for i in 0..text.len() { if text.byte(i) < '0' || text.byte(i) > '9' { return .None } }
+    .Some(std.num.parse_u64(text) catch { std.Malformed { .. } | std.Overflow { .. } => return .None })
+}
+
+pub fn read_version(text: str) -> Option<Version> { if text.split(".").len() == 3 { read_macos_version(text) } else { .None } }
+
+pub fn read_macos_version(text: str) -> Option<Version> {
+    let parts = text.split(".")
+    if parts.len() < 2 || parts.len() > 3 { return .None }
+    let .Some(major) = number(parts[0]) else { return .None }
+    let .Some(minor) = number(parts[1]) else { return .None }
+    let .Some(patch) = number(if parts.len() == 3 { parts[2] } else { "0" }) else { return .None }
+    .Some(Version { major, minor, patch })
+}
+
+pub fn Version.is_after(v: Version, old: Version) -> bool {
+    if v.major != old.major { return v.major > old.major }
+    if v.minor != old.minor { return v.minor > old.minor }
+    v.patch > old.patch
+}
+
+pub fn Version.text(v: Version) -> str { "${v.major}.${v.minor}.${v.patch}" }
+
+pub fn Version.macos_text(v: Version) -> str { if v.patch == 0 { "${v.major}.${v.minor}" } else { v.text() } }
+
+pub fn Version.page(v: Version) -> str { "$RELEASE_PAGES${v.text()}" }
+
+pub fn read_release(bytes: [u8]) -> Option<Release> {
+    try {
+        let _whole: std.json.Value = std.json.decode_bytes(bytes)?
+        let file = std.json.Cursor.new(bytes)
+        let version = file.field("version")?.as_str()?
+        let macos = file.field("macos")?.as_str()?
+        let .Some(version) = read_version(version) else { return .None }
+        let .Some(macos) = read_macos_version(macos) else { return .None }
+        .Some(Release { version, macos })
+    } catch {
+        std.json.Bad { .. } => .None
+    }
+}
+
+priv fn news(newest: Release, running: Version, macos: Version) -> News {
+    if !newest.version.is_after(running) { return .UpToDate }
+    if newest.macos.is_after(macos) { .NewerForLaterMacos { release: newest } } else { .Newer { version: newest.version } }
+}
+
+pub fn Updates.start(mut u: Updates) {
+    u.user_waits = true
+    u.user_waited_in_vain = false
+}
+
+pub fn Updates.finish(mut u: Updates, answer: Option<[u8]>, running: Version, macos: Version) {
+    let newest: Option<Release> = if answer is .Some(bytes) { read_release(bytes) } else { .None }
+    if newest is .Some(r) { u.news = news(r, running, macos) }
+    u.user_waited_in_vain = u.user_waits && newest is .None
+    u.user_waits = false
+}
+
+pub fn Updates.newer(u: Updates) -> Option<Version> { if u.news is .Newer { version } { .Some(version) } else { .None } }
+
+pub fn Updates.text(u: Updates) -> str {
+    if u.user_waits { return "Looking for a newer version…" }
+    if u.user_waited_in_vain { return "Could not reach GitHub. Try again later." }
+    match u.news {
+        .Unknown => ""
+        .UpToDate => "Up to date."
+        .Newer { version } => "Version ${version.text()} is out. To update, replace the app with the new one."
+        .NewerForLaterMacos { release } => "Version ${release.version.text()} is out, but needs macOS ${release.macos.macos_text()} or later."
+    }
+}
+
+const DAY_S: u64 = 24 * 60 * 60
+const EARLIEST_AFTER_LAUNCH_S: u64 = 10 * 60
+
+pub fn wait_s(checked: u64, now: u64) -> u64 {
+    let clock_was_set_back = checked > now
+    if clock_was_set_back { return EARLIEST_AFTER_LAUNCH_S }
+    std.num.max(DAY_S.saturating_sub(now - checked), EARLIEST_AFTER_LAUNCH_S)
+}

@@ -24,6 +24,17 @@ require_that_macos_opens_it_after_a_download_even_offline() {
     grep -q '^source=Notarized Developer ID$' <<<"$seen" || { echo "$seen" >&2; fail "Gatekeeper does not see $1 as notarized"; }
 }
 
+refuse_a_test_build() {
+    ! grep -aqE '127\.0\.0\.1|localhost' "$1" || fail "$1 contains the address of a test server"
+}
+
+write_what_the_app_reads_to_find_this_release() {
+    local from=$1/Contents/Info.plist
+    printf '{ "version": "%s", "macos": "%s" }\n' "$(plutil -extract CFBundleShortVersionString raw -o - "$from")" \
+        "$(plutil -extract LSMinimumSystemVersion raw -o - "$from")" >"$2"
+    [ "$(plutil -extract version raw -o - "$2")" = "$version" ] || fail "$2 is not about version $version"
+}
+
 step "Checking the checkout, the certificate and the login"
 require_clean "commit or remove these changes first"
 commit=$(git rev-parse HEAD)
@@ -36,7 +47,7 @@ xcrun notarytool history --keychain-profile "$profile" >/dev/null ||
 version=$(sed -n 's/^    version: "\([0-9.]*\)"$/\1/p' package.blood)
 [ -n "$version" ] || fail "found no version in package.blood"
 name=Bloodcast-$version.zip
-rm -f "build/$name" "build/$name.sha256"
+rm -f "build/$name" "build/$name.sha256" build/update.json
 
 step "Building $version from $commit"
 BLOODCAST_IDENTITY=$identity ./build-app.sh || fail "build-app.sh failed"
@@ -47,6 +58,7 @@ work=$(mktemp -d "$PWD/build/release.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 app=$work/Bloodcast.app
 mv build/Bloodcast.app "$app"
+refuse_a_test_build "$app/Contents/MacOS/Bloodcast"
 
 step "Sending it to Apple and waiting for the answer. Usually minutes, but a first submission can take much longer"
 ditto -c -k --keepParent "$app" "$work/submit.zip"
@@ -72,7 +84,8 @@ mkdir "$work/unpacked"
 ditto -x -k "$work/$name" "$work/unpacked"
 require_that_macos_opens_it_after_a_download_even_offline "$work/unpacked/Bloodcast.app"
 (cd "$work" && shasum -a 256 "$name" >"$name.sha256")
-mv "$work/$name" "$work/$name.sha256" build/
+write_what_the_app_reads_to_find_this_release "$work/unpacked/Bloodcast.app" "$work/update.json"
+mv "$work/$name" "$work/$name.sha256" "$work/update.json" build/
 
-echo "Built build/$name from $commit"
+echo "Built build/$name and build/update.json from $commit"
 cat "build/$name.sha256"

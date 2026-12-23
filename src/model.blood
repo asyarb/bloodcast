@@ -82,6 +82,7 @@ pub struct State {
     pub page: Page = .Search
     pub settings: bloodcast.settings.Settings = bloodcast.settings.Settings {}
     pub setup: bloodcast.setup.Setup = bloodcast.setup.Setup {}
+    pub updates: bloodcast.updates.Updates = bloodcast.updates.Updates {}
     pub taken: Vec<bloodcast.keys.Shortcut> = []
     pub blocked: Vec<bloodcast.keys.Shortcut> = []
     pub refused: Vec<str> = []
@@ -333,6 +334,18 @@ pub fn settings_item() -> Item { Item { kind: .Settings, name: "Bloodcast Settin
 pub fn quit_item() -> Item { Item { kind: .Quit, name: "Quit Bloodcast", path: "bloodcast:quit", detail: "" } }
 
 pub fn State.save_settings(mut s: State) { s.chores.push(.SaveSettings { settings: s.settings.clone() }) }
+
+pub fn State.finish_update_check(
+    mut s: State,
+    answer: Option<[u8]>,
+    running: bloodcast.updates.Version,
+    macos: bloodcast.updates.Version,
+    now: u64,
+) {
+    s.updates.finish(answer, running, macos)
+    s.settings.updates_checked = now
+    s.save_settings()
+}
 
 pub fn State.is_waiting(s: State) -> bool { bloodcast.keys.is_among(s.settings.shortcut, s.taken) }
 

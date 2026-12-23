@@ -87,9 +87,13 @@ It keeps the last 500 items for up to 30 days. Pictures, files and texts over 10
 - **Everything is stored in** `~/Library/Application Support/Bloodcast`: your settings, the names and dates of your files,
   what you picked and what you typed to find it, and the clipboard history if it is on.
 
+- **Looking for updates** is off until you turn it on. Bloodcast then asks GitHub once a day whether there is a new version.
+  GitHub sees your internet address, but nothing about you or what you do in Bloodcast. "Check Now" in the settings asks once.
+
 ## Update
 
-Bloodcast does not update itself. Quit it, download the [latest release](https://github.com/asyarb/bloodcast/releases/latest),
+If you let Bloodcast look for updates, its menu bar menu and settings say when there is a new version. It does not install
+it: quit Bloodcast, download the [latest release](https://github.com/asyarb/bloodcast/releases/latest),
 replace the app in your Applications folder, and open it.
 Your settings and history are kept. macOS may ask for folder access again.
 

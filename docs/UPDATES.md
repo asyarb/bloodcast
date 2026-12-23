@@ -1,7 +1,7 @@
 # Plan: updating Bloodcast from within
 
-**Status: approved, with the suggested answer to each question. Nothing here is built yet.** Written in December 2026 for
-version 0.1.0.
+**Status: approved, with the suggested answer to each question. Step 1 is built.** Written in December 2026
+for version 0.1.0. "What's New" waits for step 2, because until then the download page shows the notes too.
 
 ## Recommendation
 
