@@ -1,0 +1,25 @@
+namespace bloodcast.actions.tests
+
+priv fn odd() -> bloodcast.model.Item {
+    bloodcast.model.Item { kind: .App, name: "Odd", path: "/Applications/-R 'Odd'; echo * & Co.app", detail: "" }
+}
+
+test "opening passes the path as one untouched argument, with no shell" {
+    let cmd = bloodcast.actions.command(.Open, odd())
+    assert cmd.program == "/usr/bin/open"
+    assert cmd.args == [odd().path]
+}
+
+test "revealing asks Finder to select the app" {
+    assert bloodcast.actions.command(.Reveal, odd()).args == ["-R", odd().path]
+}
+
+test "a failure names the app and gives only the first line of the reason" {
+    let said = bloodcast.actions.explain("Odd", "The file does not exist.\nInternal detail\n")
+    assert said == "Could not open Odd. The file does not exist."
+    assert bloodcast.actions.explain("Odd", "") == "Could not open Odd."
+}
+
+test "success says nothing" {
+    provide { std.sys.Process.Test } { assert bloodcast.actions.perform(.Open, odd()) is .None }
+}

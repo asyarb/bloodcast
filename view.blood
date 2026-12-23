@@ -1,17 +1,151 @@
-/// Draws the panel.
+/// Draws the panel, and turns input into messages.
 namespace bloodcast.view
 
 pub const TOGGLE_HOTKEY: u32 = 1
 
-pub fn query_field() -> ui.Id { ui.key("panel").child("query") }
+const ICON: f32 = 32.0
+const NAME: ui.Font = ui.Font { scale: 1.1538461, size_pt: 15.0 }
+const SMALL: ui.Font = ui.Font { scale: 0.9230769, size_pt: 12.0 }
+/// Room for a row's text: the panel less its margins (36), the icon (32) and the gaps (at least 30), rounded
+/// so the name and the folder never touch. Text wraps if it is given more than there is.
+const TEXT_W: f32 = bloodcast.model.PANEL_W - 110.0
+const MAX_DETAIL_W: f32 = 240.0
+
+struct Palette { text: ui.Color, quiet: ui.Color, selected: ui.Color, hover: ui.Color, warning: ui.Color }
+
+/// Alphas are blended in linear light, where a little white over dark goes a long way and black over light
+/// does little; hence the lopsided numbers.
+fn palette(dark: bool) -> Palette {
+    let ink = if dark { 0xffffff } else { 0x000000 }
+    Palette {
+        text: ui.Color.from_rgb(ink, if dark { 0.95 } else { 0.88 })
+        quiet: ui.Color.from_rgb(ink, if dark { 0.35 } else { 0.68 })
+        selected: ui.Color.from_rgb(ink, if dark { 0.06 } else { 0.18 })
+        hover: ui.Color.from_rgb(ink, if dark { 0.02 } else { 0.07 })
+        warning: ui.Color.from_rgb(if dark { 0xffb340 } else { 0x8a3a00 }, 1.0)
+    }
+}
+
+pub fn query_field() -> ui.Id { ui.key("panel").child("search").child("query") }
+
+/// Applies `msg`, and keeps the keyboard in the text field.
+pub fn update(mut s: bloodcast.model.State, move msg: bloodcast.model.Msg, mut cmds: ui.Cmds<bloodcast.model.Msg>) {
+    let refocus = msg is .Press { .. } || msg is .KeepTyping
+    s.update(move msg)
+    if refocus || s.phase is .Opening { cmds.focus(query_field()) }
+}
 
 pub fn draw(s: bloodcast.model.State, mut v: ui.View<bloodcast.model.Msg>) {
-    let field = v.style(ui.Style { font: ui.Font { size_pt: 24.0 } })
-    let status = v.style(ui.Style { font: ui.Font { size_pt: 12.0 } })
-    v.key(.Hotkey { id: TOGGLE_HOTKEY }, ui.Mods {}, .Toggle)
-    v.key(.Escape, ui.Mods {}, .Dismiss)
-    v.col("panel", ui.Box { gap: 6.0, pad: ui.Insets.all(14.0) }) { mut v =>
-        v.field("query", "Search", s.query, ui.FieldSpec { h: .Fixed { pt: 44.0 }, style: field }) { move text => .Edit { text } }
-        v.text("status", s.status, status)
+    let p = palette(s.dark)
+    keys(mut v)
+    // The field shows its hint in its own text colour, so that is what fades while it is empty.
+    let ink: Option<ui.Color> = .Some(if s.query.is_empty() { p.quiet } else { p.text })
+    let clear: Option<ui.Color> = .Some(ui.Color.clear())
+    let field = v.style(ui.Style {
+        font: ui.Font.sized(24.0, 0)
+        color: ink
+        pressed_color: ink
+        caret_ink: .Some(p.text)
+        bg: clear
+        hover_bg: clear
+        pressed_bg: clear
+    })
+    // The field insets its text by another 8, which lines it up with the icons and messages below.
+    let search = ui.Box { h: .Fixed { pt: bloodcast.model.FIELD_H }, align: .Center, pad: ui.Insets.xy(10.0, 0.0) }
+    let warning = v.style(ui.Style { font: SMALL, color: .Some(p.warning) })
+    let quiet = v.style(ui.Style { font: NAME, color: .Some(p.quiet) })
+    v.col("panel", ui.Box.fill()) { mut v =>
+        v.row("search", search) { mut v =>
+            v.field("query", "Search apps", s.query, ui.FieldSpec { h: .Fixed { pt: 34.0 }, style: field }) { move text => .Edit { text } }
+        }
+        if !s.notice.is_empty() { message(mut v, "notice", s.notice, warning) }
+        if !s.placeholder().is_empty() { message(mut v, "placeholder", s.placeholder(), quiet) }
+        if !s.results.is_empty() { list(mut v, s, p) }
     }
+    // Without this, a click on an empty part of the panel would take the keyboard from the text field.
+    v.on_input { move e => if e.kind is .Down { .. } { .Send(.KeepTyping) } else { .Pass } }
+}
+
+fn keys(mut v: ui.View<bloodcast.model.Msg>) {
+    let plain = ui.Mods {}
+    v.key(.Hotkey { id: TOGGLE_HOTKEY }, plain, .Toggle)
+    v.key(.Escape, plain, .Dismiss)
+    v.key(.Up, plain, .Up)
+    v.key(.Down, plain, .Down)
+    v.key(.Enter, plain, .Act { action: .Open })
+    v.key(.Enter, ui.Mods { cmd: true }, .Act { action: .Reveal })
+    // Tab would move the keyboard out of the text field, and typing would stop working.
+    v.key(.Tab, plain, .KeepTyping)
+    v.key(.Tab, ui.Mods { shift: true }, .KeepTyping)
+}
+
+fn message(mut v: ui.View<bloodcast.model.Msg>, key: str, text: str, style: ui.StyleId) {
+    let font = v.lookup_style(style).font
+    let shown = fit(mut v, text, font, bloodcast.model.PANEL_W - 36.0)
+    v.row(key, ui.Box { h: .Fixed { pt: bloodcast.model.MESSAGE_H }, align: .Center, pad: ui.Insets.xy(18.0, 0.0) }) { mut v =>
+        v.text("text", shown, style)
+    }
+}
+
+/// Only the rows on screen are declared, so the length of the list does not matter.
+fn list(mut v: ui.View<bloodcast.model.Msg>, s: bloodcast.model.State, p: Palette) {
+    let row_h = bloodcast.model.ROW_H
+    let count = s.results.len()
+    let first = (s.scroll / row_h).to_u64()
+    let end = std.num.min(count, ((s.scroll + s.list_height()) / row_h).to_u64() + 1)
+    let at = ui.ListAt { first, end, anchor: first, top: first.to_f32() * row_h - s.scroll, sticky: .None, count }
+    let pad = ui.Insets.xy(bloodcast.model.LIST_PAD, bloodcast.model.LIST_PAD)
+    v.col("results", ui.Box { pad }) { mut v =>
+        v.list("list", ui.Box { h: .Fixed { pt: s.list_height() } }, at) { mut v =>
+            for i in first..end { row(mut v, i, s.results[i], i == s.selected, p) }
+        }
+    }
+}
+
+fn row(mut v: ui.View<bloodcast.model.Msg>, index: u64, item: bloodcast.model.Item, selected: bool, p: Palette) {
+    let bg = if selected { p.selected } else { ui.Color.clear() }
+    let style = v.style(ui.Style { radius: 10.0, bg: .Some(bg), hover_bg: .Some(if selected { p.selected } else { p.hover }) })
+    let name = v.style(ui.Style { font: NAME, color: .Some(p.text) })
+    let detail = v.style(ui.Style { font: SMALL, color: .Some(p.quiet) })
+    let detail_text = fit(mut v, item.detail, SMALL, MAX_DETAIL_W)
+    let name_text = fit(mut v, item.name, NAME, TEXT_W - v.measure_text(detail_text, SMALL))
+    let icon = ui.IconSpec { kind: .File, tint: .Native { alpha: 1.0 } }
+    let b = ui.Box { h: .Fixed { pt: bloodcast.model.ROW_H }, align: .Center, gap: 10.0, pad: ui.Insets.xy(10.0, 0.0), style }
+    v.row_ix(index, b) { mut v =>
+        v.icon("icon", item.path, ui.Size { w: ICON, h: ICON }, icon)
+        v.text("name", name_text, name)
+        v.space()
+        v.text("detail", detail_text, detail)
+    }
+    if selected { v.describe(ui.SELECTED, "") }
+    v.on_input { move e => respond(e, index) }
+}
+
+/// A click acts when the button comes up on the same row, as buttons do.
+fn respond(e: ui.InputEvent, index: u64) -> ui.Reply<bloodcast.model.Msg> {
+    match e.kind {
+        .Down { button: .Left, .. } => .Send(.Press { index })
+        .Up { button: .Left } => {
+            let inside = e.x >= 0.0 && e.y >= 0.0 && e.x < e.rect.w && e.y < e.rect.h
+            if inside { .Send(.Click { index }) } else { .Take }
+        }
+        .Wheel { dy, .. } => .Send(.Scroll { dy })
+        _ => .Pass
+    }
+}
+
+/// `text`, shortened with an ellipsis if it is wider than `width`. Characters are measured one by one,
+/// because each new measurement costs a redraw and these are soon all known.
+fn fit(mut v: ui.View<bloodcast.model.Msg>, text: str, font: ui.Font, width: f32) -> str {
+    if v.measure_text(text, font) <= width { return text.clone() }
+    let room = width - v.measure_text("…", font)
+    let used: f32 = 0.0
+    let cut: u64 = 0
+    for at in 0..text.len() {
+        if !text.is_char_boundary(at) { continue }
+        let end = at + std.text.decode_char(text, at).len
+        used += v.measure_text(text[at..end], font)
+        if used <= room { cut = end }
+    }
+    "${text[..cut].trim()}…"
 }

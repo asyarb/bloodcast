@@ -1,0 +1,78 @@
+/// Scoring. Pure functions, so ranking can be tested without a window or a disk.
+namespace bloodcast.rank
+
+/// How a query matched a name, weakest first.
+@derive(Copy, Eq, Ord, Show)
+pub enum Tier {
+    /// The letters appear in order, with anything between them.
+    Fuzzy
+    /// The query starts a later word, or is the words' initials: `code` or `vsc` for Visual Studio Code.
+    WordStart
+    Prefix
+    Exact
+}
+
+/// What a candidate is ranked on. Compares field by field, strongest first.
+@derive(Copy, Eq, Ord, Show)
+pub struct Score {
+    pub tier: Tier
+    /// The fuzzy matcher's score, which separates names within a tier.
+    pub closeness: i64
+}
+
+/// Scores `name` against `query`, or `.None` if it does not match. Ignores case. `query` should be trimmed.
+pub fn score(mut m: fuzzy.Matcher, query: str, name: str) -> Option<Score> {
+    if query.is_empty() { return .None }
+    // Every tier needs the query's letters in order, so this also rejects most names cheaply.
+    let .Some(closeness) = m.score_only(query, name) else { return .None }
+    .Some(Score { tier: tier_of(query, name), closeness })
+}
+
+priv fn tier_of(query: str, name: str) -> Tier {
+    if folded_prefix(query, name, 0) is .Some(end) {
+        return if end == name.len() { .Exact } else { .Prefix }
+    }
+    // `at` walks the name; `matched` is how much of the query the initials have covered so far.
+    let prev = std.text.Char(' ')
+    let matched: u64 = 0
+    let initials = true
+    loop (at: u64 = 0) {
+        if at >= name.len() { return .Fuzzy }
+        let c = std.text.decode_char(name, at)
+        if starts_word(prev, c.c) {
+            if at > 0 && folded_prefix(query, name, at) is .Some(_) { return .WordStart }
+            if initials {
+                let q = std.text.decode_char(query, matched)
+                initials = std.text.fold_char(q.c) == std.text.fold_char(c.c)
+                matched += q.len
+                if initials && matched >= query.len() { return .WordStart }
+            }
+        }
+        prev = c.c
+        continue(at + c.len)
+    }
+}
+
+/// Where in `name` the match ends, if `name` continues with `query` from byte `from`.
+priv fn folded_prefix(query: str, name: str, from: u64) -> Option<u64> {
+    loop (q: u64 = 0, n: u64 = from) {
+        if q >= query.len() { return .Some(n) }
+        if n >= name.len() { return .None }
+        let a = std.text.decode_char(query, q)
+        let b = std.text.decode_char(name, n)
+        if std.text.fold_char(a.c) != std.text.fold_char(b.c) { return .None }
+        continue(q + a.len, n + b.len)
+    }
+}
+
+/// Whether `c` starts a word: after a space or punctuation, or a capital after a small letter.
+priv fn starts_word(prev: std.text.Char, c: std.text.Char) -> bool {
+    if is_separator(c) { return false }
+    is_separator(prev) || (is_small(prev) && !is_small(c) && std.text.fold_char(c) != c)
+}
+
+priv fn is_separator(c: std.text.Char) -> bool {
+    c < 128 && !((c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z'))
+}
+
+priv fn is_small(c: std.text.Char) -> bool { std.text.upper_char(c) != c }

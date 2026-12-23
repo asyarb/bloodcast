@@ -1,14 +1,47 @@
 /// App state, and how messages change it. No I/O, so tests need no window.
 namespace bloodcast.model
 
+@derive(Copy, Eq, Show)
+pub enum ItemKind { App }
+
+/// Something the user can find and act on.
+@derive(Eq, Show)
+pub struct Item {
+    pub kind: ItemKind
+    /// Shown, and matched against the query.
+    pub name: str
+    /// The absolute path that is opened. Unique, so it also identifies the item.
+    pub path: str
+    /// Quiet text beside the name, to tell two items with the same name apart.
+    pub detail: str
+}
+
+@derive(Copy, Eq, Show)
+pub enum Action { Open, Reveal }
+
+/// Something for the worker to do.
+pub struct Request { pub action: Action, pub item: Item }
+
 pub enum Msg {
     /// The global shortcut.
     Toggle
-    /// Esc.
+    /// Esc: clears the text, or hides the panel if there is none.
     Dismiss
-    /// The panel gained or lost the keyboard, for example after a click elsewhere.
+    /// Whether the panel has the keyboard. Also sent when only its size changed.
     Focus { focused: bool }
     Edit { text: str }
+    Up
+    Down
+    /// Acts on the selected result.
+    Act { action: Action }
+    /// The mouse went down on a result.
+    Press { index: u64 }
+    /// The mouse came up on the result it went down on.
+    Click { index: u64 }
+    /// The wheel or trackpad moved the list by `dy` points.
+    Scroll { dy: f32 }
+    /// Input that would have moved the keyboard out of the text field, and must do nothing else.
+    KeepTyping
     /// The worker has put at least one result in its outbox.
     WorkerReady
 }
@@ -23,36 +56,150 @@ pub enum Phase {
 
 pub struct State {
     pub phase: Phase = .Hidden
+    /// Whether the panel has had the keyboard since it was last opened, and still does.
+    pub focused: bool = false
     pub query: str = ""
-    pub origin: ui.app.Point = ui.app.Point { x: 0.0, y: 0.0 }
-    pub status: str = ""
+    /// Every installed app, sorted by name.
+    pub apps: Vec<Item> = []
+    /// False until the first scan arrives, so an empty list is not mistaken for "no matches".
+    pub loaded: bool = false
+    pub results: Vec<Item> = []
+    pub selected: u64 = 0
+    /// How far the list is scrolled, in points.
+    pub scroll: f32 = 0.0
+    /// Something that went wrong, shown until the next edit or opening.
+    pub notice: str = ""
+    pub dark: bool = true
+    /// The panel's top left corner (AppKit points, y up). The top stays put as the height changes.
+    pub left: f32 = 0.0
+    pub top: f32 = 0.0
+    /// Work the main loop has yet to hand to the worker.
+    pub requests: Vec<Request> = []
     /// Set when a worker result is waiting to be collected by the main loop.
     pub collect: bool = false
+    pub matcher: fuzzy.Matcher = fuzzy.Matcher.new(.Insensitive)
 }
 
 pub const PANEL_W: f32 = 680.0
-pub const PANEL_H: f32 = 96.0
+pub const FIELD_H: f32 = 60.0
+pub const ROW_H: f32 = 46.0
+/// Space above and below the list.
+pub const LIST_PAD: f32 = 8.0
+/// Height of a line of text shown in place of, or above, the list.
+pub const MESSAGE_H: f32 = 44.0
+const MAX_ROWS: u64 = 8
 /// How far down the display the panel's top edge sits.
 const TOP_FRACTION: f32 = 0.22
 
 pub fn State.update(mut s: State, move msg: Msg) {
     match move msg {
-        .Toggle => if s.phase is .Hidden { s.open() } else { s.phase = .Hidden }
-        .Dismiss => s.phase = .Hidden
-        .Focus { focused } => if !focused && s.phase is .Open { s.phase = .Hidden }
-        .Edit { text } => s.query = text
+        .Toggle => if s.phase is .Hidden { s.open("") } else { s.phase = .Hidden }
+        .Dismiss => if s.query.is_empty() { s.phase = .Hidden } else { s.set_query("") }
+        .Focus { focused } => {
+            if s.focused && !focused && s.phase is .Open { s.phase = .Hidden }
+            s.focused = focused
+        }
+        .Edit { text } => s.set_query(text)
+        .Up => if s.selected > 0 { s.select(s.selected - 1) }
+        .Down => s.select(s.selected + 1)
+        .Act { action } => s.act(action)
+        .Press { index } => s.select(index)
+        .Click { index } => {
+            s.select(index)
+            s.act(.Open)
+        }
+        .Scroll { dy } => s.scroll_to(s.scroll + dy)
+        .KeepTyping => {}
         .WorkerReady => s.collect = true
     }
 }
 
-fn State.open(mut s: State) {
+/// Starts opening with an empty query. `notice` explains why the panel opened by itself, if it did.
+fn State.open(mut s: State, notice: str) {
+    s.set_query("")
+    s.notice = notice.clone()
+    s.focused = false
     s.phase = .Opening
-    s.query = ""
-    s.status = ""
 }
+
+/// Shows that an action failed, opening the panel if it is hidden.
+pub fn State.report(mut s: State, message: str) {
+    if s.phase is .Hidden { s.open(message) } else { s.notice = message.clone() }
+}
+
+/// Replaces the app list. An open panel keeps its place if the selected app still matches.
+pub fn State.set_apps(mut s: State, move apps: Vec<Item>) {
+    s.apps = apps
+    s.loaded = true
+    let kept = if s.selected < s.results.len() { s.results[s.selected].path.clone() } else { "" }
+    let scroll = s.scroll
+    s.search()
+    for i in 0..s.results.len() {
+        if s.results[i].path == kept {
+            s.scroll_to(scroll)
+            s.select(i)
+            return
+        }
+    }
+}
+
+fn State.set_query(mut s: State, text: str) {
+    s.query = text.clone()
+    s.notice = ""
+    s.search()
+}
+
+fn State.search(mut s: State) {
+    s.results = bloodcast.search.run(mut s.matcher, s.query, s.apps)
+    s.selected = 0
+    s.scroll = 0.0
+}
+
+/// Selects result `index`, or the last one if there are fewer, and scrolls just enough to show it.
+fn State.select(mut s: State, index: u64) {
+    if s.results.is_empty() { return }
+    s.selected = std.num.min(index, s.results.len() - 1)
+    let row_top = s.selected.to_f32() * ROW_H
+    let row_bottom = row_top + ROW_H
+    if row_top < s.scroll { s.scroll_to(row_top) }
+    if row_bottom > s.scroll + s.list_height() { s.scroll_to(row_bottom - s.list_height()) }
+}
+
+fn State.scroll_to(mut s: State, y: f32) {
+    let most = s.results.len().to_f32() * ROW_H - s.list_height()
+    s.scroll = std.num.clamp(y, 0.0, most)
+}
+
+/// Queues `action` on the selected result and hides the panel. Does nothing without one.
+fn State.act(mut s: State, action: Action) {
+    if s.selected >= s.results.len() { return }
+    s.requests.push(Request { action, item: s.results[s.selected].clone() })
+    s.phase = .Hidden
+}
+
+pub fn State.list_height(s: State) -> f32 { std.num.min(s.results.len(), MAX_ROWS).to_f32() * ROW_H }
+
+/// What to say instead of results, or `""` when there are some or nothing has been typed.
+pub fn State.placeholder(s: State) -> str {
+    if s.query.trim().is_empty() || !s.results.is_empty() { return "" }
+    if s.loaded { "No matching apps" } else { "Finding your apps…" }
+}
+
+/// The panel fits its contents.
+pub fn State.height(s: State) -> f32 {
+    let h = FIELD_H
+    if !s.notice.is_empty() { h += MESSAGE_H }
+    if !s.placeholder().is_empty() { h += MESSAGE_H }
+    if !s.results.is_empty() { h += s.list_height() + 2.0 * LIST_PAD }
+    h
+}
+
+/// The panel's bottom left corner, which is how AppKit places a window.
+pub fn State.origin(s: State) -> ui.app.Point { ui.app.Point.new(s.left, s.top - s.height()) }
 
 /// Finishes opening, on the display whose usable area is `x, y, w, h` (AppKit points, y up).
 pub fn State.place(mut s: State, x: f32, y: f32, w: f32, h: f32) {
-    s.origin = ui.app.Point.new(x + (w - PANEL_W) / 2.0, y + h * (1.0 - TOP_FRACTION) - PANEL_H)
+    s.left = x + (w - PANEL_W) / 2.0
+    s.top = y + h * (1.0 - TOP_FRACTION)
     s.phase = .Open
 }

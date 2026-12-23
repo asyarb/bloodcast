@@ -1,0 +1,107 @@
+/// Discovery, on a file system in memory.
+namespace bloodcast.apps.tests
+
+const HOME: str = "/Users/me"
+
+priv fn folders(paths: [str]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    for p in paths { std.sys.Fs.make_dir_all(p)? }
+}
+
+priv fn found() -> Vec<str> needs { std.sys.Fs } {
+    let items = bloodcast.apps.scan(HOME)
+    bloodcast.apps.sort(mut items)
+    [i.path.clone() for i in items]
+}
+
+test "apps are found in every root, in subfolders, and in Finder's own place" {
+    provide { std.sys.MemFs } {
+        folders([
+            "/Applications/Zed.app/Contents"
+            "/Applications/Vendor/Suite/Draw.app/Contents"
+            "/System/Applications/Utilities/Terminal.app/Contents"
+            "/Users/me/Applications/Mine.app/Contents"
+            "/System/Library/CoreServices/Finder.app/Contents"
+        ])?
+        assert found() == [
+            "/Applications/Vendor/Suite/Draw.app"
+            "/System/Library/CoreServices/Finder.app"
+            "/Users/me/Applications/Mine.app"
+            "/System/Applications/Utilities/Terminal.app"
+            "/Applications/Zed.app"
+        ]
+    }
+}
+
+test "missing folders are skipped" {
+    provide { std.sys.MemFs } { assert found().is_empty() }
+}
+
+test "apps inside apps, hidden entries, and plain files are not listed" {
+    provide { std.sys.MemFs } {
+        folders([
+            "/Applications/Outer.app/Contents/Helpers/Inner.app"
+            "/Applications/.Hidden.app"
+            "/Applications/.update/Copy.app"
+        ])?
+        std.sys.write_text("/Applications/Fake.app", "not a folder")?
+        std.sys.write_text("/Applications/readme.txt", "")?
+        assert found() == ["/Applications/Outer.app"]
+    }
+}
+
+test "an app also reached through a link is listed once, at its real place" {
+    provide { std.sys.MemFs } {
+        folders(["/Applications", "/Users/me/Applications/Real.app"])?
+        std.sys.Fs.symlink("/Users/me/Applications/Real.app", "/Applications/Alias.app")?
+        assert found() == ["/Users/me/Applications/Real.app"]
+    }
+}
+
+test "a link to an app elsewhere is listed, and a broken link is not" {
+    provide { std.sys.MemFs } {
+        folders(["/Applications", "/Cryptexes/Safari.app"])?
+        std.sys.Fs.symlink("/Cryptexes/Safari.app", "/Applications/Safari.app")?
+        std.sys.Fs.symlink("/nowhere/Gone.app", "/Applications/Gone.app")?
+        assert found() == ["/Applications/Safari.app"]
+    }
+}
+
+test "a link to a folder is not followed, so a loop cannot hang the scan" {
+    provide { std.sys.MemFs } {
+        folders(["/Applications/Zed.app"])?
+        std.sys.Fs.symlink("/Applications", "/Applications/Loop")?
+        assert found() == ["/Applications/Zed.app"]
+    }
+}
+
+test "an item has a clean name and says where it lives" {
+    provide { std.sys.MemFs } {
+        folders(["/Users/me/Applications/Chrome Apps.localized/Mail.app"])?
+        let items = bloodcast.apps.scan(HOME)
+        assert items.len() == 1
+        assert items[0].name == "Mail"
+        assert items[0].detail == "~/Applications/Chrome Apps"
+    }
+}
+
+test "apps are sorted by name whatever the case, then by path" {
+    let names = ["b", "A", "C", "a"]
+    let items = [bloodcast.model.Item { kind: .App, name: names[i].clone(), path: "/$i", detail: "" } for i in 0..4]
+    bloodcast.apps.sort(mut items)
+    assert [i.path.clone() for i in items] == ["/1", "/3", "/0", "/2"]
+}
+
+test "two apps that look the same are told apart by file name" {
+    let siri = bloodcast.model.Item { kind: .App, name: "Siri", path: "/A/Siri.app", detail: "/A" }
+    let ai = bloodcast.model.Item { path: "/A/Siri AI.app", ..siri.clone() }
+    let far = bloodcast.model.Item { path: "/B/Assistant.app", detail: "/B", ..siri.clone() }
+    let items: Vec<bloodcast.model.Item> = [siri, ai, far]
+    bloodcast.apps.separate_twins(mut items)
+    assert [i.name.clone() for i in items] == ["Siri", "Siri AI", "Siri"]
+}
+
+test "only changes outside app bundles call for a rescan" {
+    assert bloodcast.apps.affects_list("/Applications/New.app")
+    assert bloodcast.apps.affects_list("/Applications/Folder")
+    assert !bloodcast.apps.affects_list("/Applications/Old.app/Contents/cache")
+}

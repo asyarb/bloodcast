@@ -4,43 +4,91 @@
 /// watches the read end, so nothing polls.
 namespace bloodcast.worker
 
-pub enum Job { CountEntries { path: str } }
+pub enum Job {
+    ScanApps
+    Perform { action: bloodcast.model.Action, item: bloodcast.model.Item }
+}
 
-pub enum Outcome { Entries { path: str, count: u64 }, Failed { path: str } }
+pub enum Outcome {
+    Apps { items: Vec<bloodcast.model.Item> }
+    /// An action failed; `message` is for the user.
+    Failed { message: str }
+}
 
-/// Milestone 0 only: long enough for the main loop to go to sleep before the result arrives, so a
-/// result on screen proves the wake-up worked.
-const DEMO_DELAY_MS: i64 = 500
+/// Installing an app changes many files; this gathers them into one rescan.
+const SETTLE_MS: u64 = 300
 
 /// Takes jobs until `jobs` is closed.
 pub fn run(
     jobs: std.sync.Channel<Job>,
     results: std.sync.Channel<Outcome>,
     wake: std.os.Fd,
-) needs { std.sys.Fs, std.sys.Clock, std.os.Libc } {
+    home: str,
+) needs { std.sys.Fs, std.sys.Process, std.os.Libc, bloodcast.mac.Names } {
     loop {
         let job = jobs.recv() catch { std.sync.ChannelClosed { .. } => return }
-        std.sys.Clock.sleep(std.time.millis(DEMO_DELAY_MS))
-        let _ = results.send(perform(move job))
-        // Without a wake-up no result would ever be seen, so there is no point going on.
-        std.os.write_all(wake, [1]) catch { std.os.Errno { .. } => return }
-    }
-}
-
-pub fn perform(move job: Job) -> Outcome needs { std.sys.Fs } {
-    match move job {
-        .CountEntries { path } => {
-            let count = try { std.sys.Fs.list(path)?.len() } catch {
-                std.sys.IoError { .. } => return .Failed { path }
+        let outcome: Option<Outcome> = match move job {
+            .ScanApps => .Some(scan_apps(home))
+            .Perform { action, item } => match bloodcast.actions.perform(action, item) {
+                .Some(message) => .Some(.Failed { message: message.clone() })
+                .None => .None
             }
-            .Entries { path, count }
+        }
+        if move outcome is .Some(o) {
+            if !deliver(results, wake, move o) { return }
         }
     }
 }
 
-pub fn describe(o: Outcome) -> str {
-    match o {
-        .Entries { path, count } => "$count items in $path"
-        .Failed { path } => "Could not read $path"
+/// Scans for apps now, and again whenever the app folders change. Sleeps in between and never returns
+/// while watching works.
+pub fn watch_apps(
+    results: std.sync.Channel<Outcome>,
+    wake: std.os.Fd,
+    home: str,
+) needs { std.sys.Fs, std.sys.Clock, std.os.Libc, bloodcast.mac.Names } {
+    let config = watch.Config { ignore: [], coalesce_ms: SETTLE_MS, gitignore: false }
+    let w = watch.Watch.open(move config) catch {
+        std.sys.IoError { .. } => {
+            let _ = deliver(results, wake, scan_apps(home))
+            return
+        }
     }
+    defer watch.Watch.close(move w)
+    let events: Vec<watch.Event> = []
+    let lost: Vec<watch.Overflow> = []
+    let stale = true
+    loop {
+        // Attached before scanning, so no change can fall in between. Attaching again is free, and picks
+        // up a folder that was missing before.
+        for root in bloodcast.apps.roots(home) { let _ = w.attach(root) }
+        if stale && !deliver(results, wake, scan_apps(home)) { return }
+        events.clear()
+        lost.clear()
+        let _ = w.next_batch(mut events, std.u64.MAX) catch { std.sys.IoError { .. } => return }
+        // macOS dropped some events, or a folder was moved: anything may have changed.
+        stale = w.take_overflow(mut lost) > 0
+        for e in events { stale = stale || bloodcast.apps.affects_list(e.path) }
+    }
+}
+
+/// The installed apps under the names Finder shows, sorted.
+fn scan_apps(home: str) -> Outcome needs { std.sys.Fs, bloodcast.mac.Names } {
+    let items = bloodcast.apps.scan(home)
+    for item in mut items {
+        let buf: [u8; 512] = [0; 512]
+        let len = bloodcast.mac.Names.display_name(item.path, mut buf)
+        let shown = std.text.from_utf8_lossy(buf[..len])
+        if !shown.is_empty() { item.name = bloodcast.apps.without_suffix(shown, ".app") }
+    }
+    bloodcast.apps.separate_twins(mut items)
+    bloodcast.apps.sort(mut items)
+    .Apps { items }
+}
+
+/// `false` if the main loop could not be woken: no result would ever be seen, so there is no point going on.
+fn deliver(results: std.sync.Channel<Outcome>, wake: std.os.Fd, move outcome: Outcome) -> bool needs { std.os.Libc } {
+    let _ = results.send(move outcome)
+    std.os.write_all(wake, [1]) catch { std.os.Errno { .. } => return false }
+    true
 }
