@@ -1,0 +1,25 @@
+/// Time to search every emoji and symbol. Run with `blood bench`.
+namespace bloodcast.emoji.bench
+
+priv fn search_for(mut b: std.perf.Bencher, query: str) -> u64 {
+    let table = bloodcast.emoji.Table.standard()
+    let files = bloodcast.index.Index.empty()
+    let h = bloodcast.history.History {}
+    let m = fuzzy.Matcher.new(.Insensitive)
+    let found: u64 = 0
+    while b.step() { found += bloodcast.search.run(mut m, query, [], files, table, h, 0).len() }
+    found
+}
+
+pub fn bench_prefix_alone(mut b: std.perf.Bencher) -> u64 { search_for(mut b, ":") }
+
+pub fn bench_one_letter(mut b: std.perf.Bencher) -> u64 { search_for(mut b, ":s") }
+
+/// The part that every ordinary search pays.
+pub fn bench_ordinary(mut b: std.perf.Bencher) -> u64 { search_for(mut b, "heart") }
+
+pub fn bench_reading_the_table(mut b: std.perf.Bencher) -> u64 {
+    let n: u64 = 0
+    while b.step() { n += bloodcast.emoji.Table.standard().entries.len() }
+    n
+}

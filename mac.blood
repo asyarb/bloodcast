@@ -9,6 +9,9 @@ pub extern service Shim {
     /// Makes open windows show and hide without the system animation.
     fn stop_window_animations() = "bloodcast_stop_window_animations"
 
+    /// Does the slow part of the first key press ahead of time.
+    fn prepare_typing() = "bloodcast_prepare_typing"
+
     /// `1` if macOS is set to its dark appearance now.
     fn is_dark() -> i32 = "bloodcast_is_dark"
 }

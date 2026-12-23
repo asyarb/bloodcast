@@ -1,4 +1,4 @@
-/// Carries out what the user picked.
+/// Carries out what the user picked, except copying, which only the main thread can do.
 namespace bloodcast.actions
 
 /// Performs `action` on `item`, or returns a message saying what went wrong.
@@ -7,16 +7,18 @@ pub fn perform(action: bloodcast.model.Action, item: bloodcast.model.Item) -> Op
         let _ = std.sys.Process.run(command(action, item))?
         .None
     } catch {
-        std.sys.Nonzero { output } => .Some(explain(item.name, output.stderr))
-        std.sys.IoError { .. } => .Some(explain(item.name, ""))
+        std.sys.Nonzero { output } => .Some(explain(subject(item), output.stderr))
+        std.sys.IoError { .. } => .Some(explain(subject(item), ""))
     }
 }
 
+priv fn subject(item: bloodcast.model.Item) -> str { if item.kind is .Web { "your browser" } else { item.name.clone() } }
+
 /// The path is one argument and no shell is involved, so no name can be misread as a command. It is always
-/// absolute, so it cannot be taken for an option either.
+/// absolute, so it cannot be taken for an option either. `-u` says that the next argument is a web address.
 pub fn command(action: bloodcast.model.Action, item: bloodcast.model.Item) -> std.sys.Command {
     let args: Vec<str> = match action {
-        .Open => [item.path.clone()]
+        .Open => if item.kind is .Web { ["-u", item.path.clone()] } else { [item.path.clone()] }
         .Reveal => ["-R", item.path.clone()]
     }
     std.sys.Command { args, ..std.sys.command("/usr/bin/open") }

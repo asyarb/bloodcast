@@ -81,8 +81,12 @@ const DAMAGED: str = "history.damaged.json"
 const FILE_MODE: u32 = 384
 const DIR_MODE: u32 = 448
 
-/// `query` as it is remembered: small letters, no spaces around it, and single spaces inside.
-pub fn normalise(query: str) -> str { std.text.join(std.text.split_whitespace(std.text.lower(query)), " ") }
+/// `query` as it is remembered: small letters, no spaces around it, single spaces inside, and none after the prefix for
+/// emoji.
+pub fn normalise(query: str) -> str {
+    let term = std.text.join(std.text.split_whitespace(std.text.lower(query)), " ")
+    if term.starts_with(": ") { ":${term[2..]}" } else { term }
+}
 
 /// Learns from `pick`. Revealing an item in Finder is as much a pick as opening it.
 pub fn History.record(mut h: History, pick: Pick) {

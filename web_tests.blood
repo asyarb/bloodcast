@@ -1,0 +1,54 @@
+namespace bloodcast.web.tests
+
+priv fn google(query: str) -> str {
+    let url = bloodcast.web.standard().url(query)
+    assert url.starts_with("https://www.google.com/search?q=")
+    url["https://www.google.com/search?q=".len()..].clone()
+}
+
+test "characters with a meaning in addresses are encoded" {
+    assert google("two words") == "two%20words"
+    assert google("a&b=c") == "a%26b%3Dc"
+    assert google("#1 c++ 100%") == "%231%20c%2B%2B%20100%25"
+    assert google("\"it's\" ?/\\:@") == "%22it%27s%22%20%3F%2F%5C%3A%40"
+    assert google("safe-._~") == "safe-._~"
+    assert google("a\nb\tc") == "a%0Ab%09c"
+}
+
+test "emoji and other languages are encoded as UTF-8" {
+    assert google("🚀") == "%F0%9F%9A%80"
+    assert google("café") == "caf%C3%A9"
+    assert google("東京 天気") == "%E6%9D%B1%E4%BA%AC%20%E5%A4%A9%E6%B0%97"
+}
+
+test "every query reads back as it was typed" {
+    for query in ["a b&c#d+e%f", "100% \"sure\"", "%20", "{query}", "日本語 🏳️‍🌈", "العربية", "&q=x&", "https://a.b/?c=d#e"] {
+        assert std.url.query_param("q=${google(query)}", "q")? == query
+    }
+}
+
+test "spaces around the query are left out" { assert google("  hi  ") == "hi" }
+
+test "a very long query is cut between characters, and the address stays short enough" {
+    let long = ""
+    for _ in 0..20000 { long.push("é") }
+    let url = bloodcast.web.standard().url(long)
+    assert url.len() < 6100
+    assert url.ends_with("%C3%A9")
+    assert bloodcast.web.standard().item(long).name.len() < 200
+}
+
+test "every engine makes a secure address with the query in it" {
+    let names: Vec<str> = []
+    for e in bloodcast.web.engines() {
+        names.push(e.name.clone())
+        assert e.url("x y").starts_with("https://") && e.url("x y").ends_with("=x%20y")
+    }
+    assert names == ["Google", "DuckDuckGo", "Kagi"]
+}
+
+test "the result says what it will search for, and where" {
+    let item = bloodcast.web.standard().item(" two words ")
+    assert item.name == "Search Google for \"two words\""
+    assert item.kind is .Web
+}

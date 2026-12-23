@@ -121,6 +121,40 @@ folders created and deleted at once; 30,000 created while the app was frozen, af
 and refused folders, both by file permissions and by a sandbox rule, skipped without a word. macOS's own refusal
 is untested. That FSEvents reports dropped events was tested only with made-up records.
 
+### Milestone 4 measurements
+
+With the real home folder and a temporary data folder. Times run from sending a key into the app's event queue to the
+moment it starts drawing the new list, so they include about 1.5 ms that earlier tables leave out. The milestone 3 build
+was measured in turn with this one, in the same way, twice each.
+
+| Measure | Milestone 3 | Milestone 4 |
+|---|---|---|
+| First key after launch | 14 to 15 ms | 6 ms |
+| 1 letter | median 2 ms, worst 2.1 ms | median 2 ms, worst 2.2 ms |
+| 2 letters | median 2.2 ms, worst 3.4 ms | median 2.1 ms, worst 2.8 ms |
+| 3 or more | median 1.9 ms, worst 3.6 ms | median 2.1 ms, worst 3.6 ms |
+| `:` alone | | median 1.6 ms, 6 to 8 ms the first time |
+| `:` and more | | median 1.9 ms, worst 9.5 ms |
+| First opening after launch | 41 to 47 ms, 5 launches | 42 to 57 ms, about 20 launches: **over the target in about one of four** |
+| Later openings | median 12 to 15 ms, worst 25 ms | median 14 ms, worst 25 ms |
+| CPU while hidden | | 0.010 to 0.014% over 9 and 14 s, about 7 wake-ups a second |
+| Memory while hidden | | 59 MB fresh, 70 MB after use, peak 89 MB |
+| Size of the program | 2.82 MB | 2.92 MB |
+
+- **The emoji search itself** takes 0.01 ms for `:`, 0.15 ms for `:s`, and adds 0.1 ms to an ordinary search
+  (`blood bench`). Reading the table at launch takes 0.3 ms. The slow cases are macOS drawing eight emoji for the first
+  time, after the results are known.
+- **First key, solved:** a profile showed macOS working out which languages the keyboard can type, for 7 ms. The shim now
+  asks for that at launch.
+- **First opening, not solved:** a profile showed macOS loading parts of itself when a text field first gets the
+  keyboard, such as password AutoFill.
+
+Seen in the running test build, in light and dark: emoji and symbols in the list, `:` alone and with words, the web row
+last and alone, copying six emoji and symbols, a copy that was made to fail, and Cmd+Enter doing nothing for emoji. A web
+search with spaces, `&`, `#`, `+`, `%`, quotes, `é` and `東京` was sent by the default browser to a local test server
+exactly as typed, and left nothing in the history. One real Google search was opened without an error; its page was not
+looked at. The copies went to a private clipboard in the test build, so the real one still needs a check by hand.
+
 **Signing.** The build is signed ad hoc, and this Mac has no signing identity. macOS remembers access for such a program
 by its exact contents, so a rebuilt copy may be asked again. About ten different builds were started from a
 shell that could already read Desktop, Documents and Downloads, and each indexed the whole home folder. macOS
@@ -166,6 +200,22 @@ by itself, at milestone 6. That case is untested.
 - **History and files:** the up to 1,000 items in the history are looked up in the index, not the other way round.
   That takes under 1 ms. Items no longer in the index are not shown, but stay in the history.
 - **Searching stays on the main thread.** It takes at most 3.5 ms. A new source that takes longer needs a worker.
+- **Copying:** `ui.Window.clipboard_write` replaces the clipboard with plain text and returns whether it worked. It
+  needs no permission. It works while the panel is hidden, but only on the main thread, so `hand_over` in `main.blood`
+  does it and not a worker.
+- **The clipboard in milestone 5:** Bloodcast's own copies raise the change counter like anyone else's, so decide
+  whether emoji belong in the clipboard history; `clipboard_write` cannot mark them. Reading is what macOS asks about,
+  not writing.
+- **Drawing while hidden:** hiding draws two more frames. If something makes the hidden panel draw a third within about
+  17 ms, macOS makes it wait for a full second, and an opening in that time waits too: 660 ms was measured. A worker's
+  result is enough to cause it, so do not send one straight after hiding. Copying therefore teaches the main loop's
+  history directly, and the worker only saves.
+- **Emoji and symbols are drawn differently:** `IconKind.Emoji` draws anything that is not an emoji in black, which
+  cannot be seen in the dark appearance. Symbols are text instead. Emoji inside ordinary text, such as in the search
+  field, come out grey.
+- **Test input:** a made-up key event carries only characters up to U+FFFF. Send emoji to the text field with
+  `insertText:`, as macOS does. A test build can swap `NSPasteboard.generalPasteboard` for a private one, and define
+  `RegisterEventHotKey` itself so as not to share the shortcut with a running copy.
 - **Changing the index:** the worker and the main loop each hold a copy. Send an `index.Change` and apply it to both;
   an entry's number is its position, so the copies must stay identical.
 - **The index file** is tied to the rules and the home folder, and is made again if either changes, so new settings for
@@ -198,5 +248,8 @@ Run `blood build`, then type `./bloodcast` in a terminal. Press Ctrl+C there to 
 5. **Permission prompts (milestone 3).** If macOS asks for access to Desktop, Documents or Downloads, refuse one. The
    app should go on working and find nothing inside that folder. Allow it again in System Settings > Privacy & Security >
    Files and Folders, and restart Bloodcast.
-6. **Second display (milestone 0).** Move the pointer to each display and press Option+Space: the panel should
+6. **Emoji (milestone 4).** Type `:rocket` and press Enter, then paste into any app: 🚀 appears. Type `:` and the rocket
+   is first. Do the same with `:em dash`.
+7. **Web (milestone 4).** Type `cats & dogs 東京` and press Enter: your browser shows Google results for exactly that.
+8. **Second display (milestone 0).** Move the pointer to each display and press Option+Space: the panel should
    open on the display with the pointer.

@@ -1,0 +1,2414 @@
+/// Every emoji and symbol, made by `emoji/generate.py` from Unicode 16.0.0. Do not edit.
+///
+/// Copyright © 1991-2024 Unicode, Inc. The names are used under the Unicode License v3; see `emoji/README.md`.
+namespace bloodcast.emoji
+
+/// One line each: `e` for emoji or `s` for symbol, the character, its name, and more words to find it by, with tabs
+/// in between.
+const TABLE: str = """
+e	😀	Grinning face	
+e	😁	Grinning face with smiling eyes	
+e	😂	Face with tears of joy	
+e	😃	Smiling face with open mouth	
+e	😄	Smiling face with open mouth and smiling eyes	
+e	😅	Smiling face with open mouth and cold sweat	
+e	😆	Smiling face with open mouth and tightly-closed eyes	
+e	😇	Smiling face with halo	
+e	😈	Smiling face with horns	
+e	😉	Winking face	
+e	😊	Smiling face with smiling eyes	
+e	😋	Face savouring delicious food	
+e	😌	Relieved face	
+e	😍	Smiling face with heart-shaped eyes	
+e	😎	Smiling face with sunglasses	
+e	😏	Smirking face	
+e	😐	Neutral face	
+e	😑	Expressionless face	
+e	😒	Unamused face	
+e	😓	Face with cold sweat	
+e	😔	Pensive face	
+e	😕	Confused face	
+e	😖	Confounded face	
+e	😗	Kissing face	
+e	😘	Face throwing a kiss	
+e	😙	Kissing face with smiling eyes	
+e	😚	Kissing face with closed eyes	
+e	😛	Face with stuck-out tongue	
+e	😜	Face with stuck-out tongue and winking eye	
+e	😝	Face with stuck-out tongue and tightly-closed eyes	
+e	😞	Disappointed face	
+e	😟	Worried face	
+e	😠	Angry face	
+e	😡	Pouting face	
+e	😢	Crying face	
+e	😣	Persevering face	
+e	😤	Face with look of triumph	
+e	😥	Disappointed but relieved face	
+e	😦	Frowning face with open mouth	
+e	😧	Anguished face	
+e	😨	Fearful face	
+e	😩	Weary face	
+e	😪	Sleepy face	
+e	😫	Tired face	
+e	😬	Grimacing face	
+e	😭	Loudly crying face	
+e	😮	Face with open mouth	
+e	😯	Hushed face	
+e	😰	Face with open mouth and cold sweat	
+e	😱	Face screaming in fear	
+e	😲	Astonished face	
+e	😳	Flushed face	
+e	😴	Sleeping face	
+e	😵	Dizzy face	
+e	😶	Face without mouth	
+e	😷	Face with medical mask	
+e	😸	Grinning cat face with smiling eyes	
+e	😹	Cat face with tears of joy	
+e	😺	Smiling cat face with open mouth	
+e	😻	Smiling cat face with heart-shaped eyes	
+e	😼	Cat face with wry smile	
+e	😽	Kissing cat face with closed eyes	
+e	😾	Pouting cat face	
+e	😿	Crying cat face	
+e	🙀	Weary cat face	
+e	🙁	Slightly frowning face	
+e	🙂	Slightly smiling face	
+e	🙃	Upside-down face	
+e	🙄	Face with rolling eyes	
+e	🙅	Face with no good gesture	
+e	🙆	Face with ok gesture	
+e	🙇	Person bowing deeply	
+e	🙈	See-no-evil monkey	
+e	🙉	Hear-no-evil monkey	
+e	🙊	Speak-no-evil monkey	
+e	🙋	Happy person raising one hand	
+e	🙌	Person raising both hands in celebration	
+e	🙍	Person frowning	
+e	🙎	Person with pouting face	
+e	🙏	Person with folded hands	
+e	🤌	Pinched fingers	
+e	🤍	White heart	
+e	🤎	Brown heart	
+e	🤏	Pinching hand	
+e	🤐	Zipper-mouth face	
+e	🤑	Money-mouth face	
+e	🤒	Face with thermometer	
+e	🤓	Nerd face	
+e	🤔	Thinking face	
+e	🤕	Face with head-bandage	
+e	🤖	Robot face	
+e	🤗	Hugging face	
+e	🤘	Sign of the horns	
+e	🤙	Call me hand	
+e	🤚	Raised back of hand	
+e	🤛	Left-facing fist	
+e	🤜	Right-facing fist	
+e	🤝	Handshake	
+e	🤞	Hand with index and middle fingers crossed	
+e	🤟	I love you hand sign	
+e	🤠	Face with cowboy hat	
+e	🤡	Clown face	
+e	🤢	Nauseated face	
+e	🤣	Rolling on the floor laughing	
+e	🤤	Drooling face	
+e	🤥	Lying face	
+e	🤦	Face palm	
+e	🤧	Sneezing face	
+e	🤨	Face with one eyebrow raised	
+e	🤩	Grinning face with star eyes	
+e	🤪	Grinning face with one large and one small eye	
+e	🤫	Face with finger covering closed lips	
+e	🤬	Serious face with symbols covering mouth	
+e	🤭	Smiling face with smiling eyes and hand covering mouth	
+e	🤮	Face with open mouth vomiting	
+e	🤯	Shocked face with exploding head	
+e	🤰	Pregnant woman	
+e	🤱	Breast-feeding	
+e	🤲	Palms up together	
+e	🤳	Selfie	
+e	🤴	Prince	
+e	🤵	Man in tuxedo	
+e	🤶	Mother christmas	
+e	🤷	Shrug	
+e	🤸	Person doing cartwheel	
+e	🤹	Juggling	
+e	🤺	Fencer	
+e	🤼	Wrestlers	
+e	🤽	Water polo	
+e	🤾	Handball	
+e	🤿	Diving mask	
+e	🥀	Wilted flower	
+e	🥁	Drum with drumsticks	
+e	🥂	Clinking glasses	
+e	🥃	Tumbler glass	
+e	🥄	Spoon	
+e	🥅	Goal net	
+e	🥇	First place medal	
+e	🥈	Second place medal	
+e	🥉	Third place medal	
+e	🥊	Boxing glove	
+e	🥋	Martial arts uniform	
+e	🥌	Curling stone	
+e	🥍	Lacrosse stick and ball	
+e	🥎	Softball	
+e	🥏	Flying disc	
+e	🥐	Croissant	
+e	🥑	Avocado	
+e	🥒	Cucumber	
+e	🥓	Bacon	
+e	🥔	Potato	
+e	🥕	Carrot	
+e	🥖	Baguette bread	
+e	🥗	Green salad	
+e	🥘	Shallow pan of food	
+e	🥙	Stuffed flatbread	
+e	🥚	Egg	
+e	🥛	Glass of milk	
+e	🥜	Peanuts	
+e	🥝	Kiwifruit	
+e	🥞	Pancakes	
+e	🥟	Dumpling	
+e	🥠	Fortune cookie	
+e	🥡	Takeout box	
+e	🥢	Chopsticks	
+e	🥣	Bowl with spoon	
+e	🥤	Cup with straw	
+e	🥥	Coconut	
+e	🥦	Broccoli	
+e	🥧	Pie	
+e	🥨	Pretzel	
+e	🥩	Cut of meat	
+e	🥪	Sandwich	
+e	🥫	Canned food	
+e	🥬	Leafy green	
+e	🥭	Mango	
+e	🥮	Moon cake	
+e	🥯	Bagel	
+e	🥰	Smiling face with smiling eyes and three hearts	
+e	🥱	Yawning face	
+e	🥲	Smiling face with tear	
+e	🥳	Face with party horn and party hat	
+e	🥴	Face with uneven eyes and wavy mouth	
+e	🥵	Overheated face	
+e	🥶	Freezing face	
+e	🥷	Ninja	
+e	🥸	Disguised face	
+e	🥹	Face holding back tears	
+e	🥺	Face with pleading eyes	
+e	🥻	Sari	
+e	🥼	Lab coat	
+e	🥽	Goggles	
+e	🥾	Hiking boot	
+e	🥿	Flat shoe	
+e	🦀	Crab	
+e	🦁	Lion face	
+e	🦂	Scorpion	
+e	🦃	Turkey	
+e	🦄	Unicorn face	
+e	🦅	Eagle	
+e	🦆	Duck	
+e	🦇	Bat	
+e	🦈	Shark	
+e	🦉	Owl	
+e	🦊	Fox face	
+e	🦋	Butterfly	
+e	🦌	Deer	
+e	🦍	Gorilla	
+e	🦎	Lizard	
+e	🦏	Rhinoceros	
+e	🦐	Shrimp	
+e	🦑	Squid	
+e	🦒	Giraffe face	
+e	🦓	Zebra face	
+e	🦔	Hedgehog	
+e	🦕	Sauropod	
+e	🦖	T-rex	
+e	🦗	Cricket	
+e	🦘	Kangaroo	
+e	🦙	Llama	
+e	🦚	Peacock	
+e	🦛	Hippopotamus	
+e	🦜	Parrot	
+e	🦝	Raccoon	
+e	🦞	Lobster	
+e	🦟	Mosquito	
+e	🦠	Microbe	
+e	🦡	Badger	
+e	🦢	Swan	
+e	🦣	Mammoth	
+e	🦤	Dodo	
+e	🦥	Sloth	
+e	🦦	Otter	
+e	🦧	Orangutan	
+e	🦨	Skunk	
+e	🦩	Flamingo	
+e	🦪	Oyster	
+e	🦫	Beaver	
+e	🦬	Bison	
+e	🦭	Seal	
+e	🦮	Guide dog	
+e	🦯	Probing cane	
+e	🦴	Bone	
+e	🦵	Leg	
+e	🦶	Foot	
+e	🦷	Tooth	
+e	🦸	Superhero	
+e	🦹	Supervillain	
+e	🦺	Safety vest	
+e	🦻	Ear with hearing aid	
+e	🦼	Motorized wheelchair	
+e	🦽	Manual wheelchair	
+e	🦾	Mechanical arm	
+e	🦿	Mechanical leg	
+e	🧀	Cheese wedge	
+e	🧁	Cupcake	
+e	🧂	Salt shaker	
+e	🧃	Beverage box	
+e	🧄	Garlic	
+e	🧅	Onion	
+e	🧆	Falafel	
+e	🧇	Waffle	
+e	🧈	Butter	
+e	🧉	Mate drink	
+e	🧊	Ice cube	
+e	🧋	Bubble tea	
+e	🧌	Troll	
+e	🧍	Standing person	
+e	🧎	Kneeling person	
+e	🧏	Deaf person	
+e	🧐	Face with monocle	
+e	🧑	Adult	
+e	🧒	Child	
+e	🧓	Older adult	
+e	🧔	Bearded person	
+e	🧕	Person with headscarf	
+e	🧖	Person in steamy room	
+e	🧗	Person climbing	
+e	🧘	Person in lotus position	
+e	🧙	Mage	
+e	🧚	Fairy	
+e	🧛	Vampire	
+e	🧜	Merperson	
+e	🧝	Elf	
+e	🧞	Genie	
+e	🧟	Zombie	
+e	🧠	Brain	
+e	🧡	Orange heart	
+e	🧢	Billed cap	
+e	🧣	Scarf	
+e	🧤	Gloves	
+e	🧥	Coat	
+e	🧦	Socks	
+e	🧧	Red gift envelope	
+e	🧨	Firecracker	
+e	🧩	Jigsaw puzzle piece	
+e	🧪	Test tube	
+e	🧫	Petri dish	
+e	🧬	Dna double helix	
+e	🧭	Compass	
+e	🧮	Abacus	
+e	🧯	Fire extinguisher	
+e	🧰	Toolbox	
+e	🧱	Brick	
+e	🧲	Magnet	
+e	🧳	Luggage	
+e	🧴	Lotion bottle	
+e	🧵	Spool of thread	
+e	🧶	Ball of yarn	
+e	🧷	Safety pin	
+e	🧸	Teddy bear	
+e	🧹	Broom	
+e	🧺	Basket	
+e	🧻	Roll of paper	
+e	🧼	Bar of soap	
+e	🧽	Sponge	
+e	🧾	Receipt	
+e	🧿	Nazar amulet	
+e	🩰	Ballet shoes	
+e	🩱	One-piece swimsuit	
+e	🩲	Briefs	
+e	🩳	Shorts	
+e	🩴	Thong sandal	
+e	🩵	Light blue heart	
+e	🩶	Grey heart	
+e	🩷	Pink heart	
+e	🩸	Drop of blood	
+e	🩹	Adhesive bandage	
+e	🩺	Stethoscope	
+e	🩻	X-ray	
+e	🩼	Crutch	
+e	🪀	Yo-yo	
+e	🪁	Kite	
+e	🪂	Parachute	
+e	🪃	Boomerang	
+e	🪄	Magic wand	
+e	🪅	Pinata	
+e	🪆	Nesting dolls	
+e	🪇	Maracas	
+e	🪈	Flute	
+e	🪉	Harp	
+e	🪏	Shovel	
+e	🪐	Ringed planet	
+e	🪑	Chair	
+e	🪒	Razor	
+e	🪓	Axe	
+e	🪔	Diya lamp	
+e	🪕	Banjo	
+e	🪖	Military helmet	
+e	🪗	Accordion	
+e	🪘	Long drum	
+e	🪙	Coin	
+e	🪚	Carpentry saw	
+e	🪛	Screwdriver	
+e	🪜	Ladder	
+e	🪝	Hook	
+e	🪞	Mirror	
+e	🪟	Window	
+e	🪠	Plunger	
+e	🪡	Sewing needle	
+e	🪢	Knot	
+e	🪣	Bucket	
+e	🪤	Mouse trap	
+e	🪥	Toothbrush	
+e	🪦	Headstone	
+e	🪧	Placard	
+e	🪨	Rock	
+e	🪩	Mirror ball	
+e	🪪	Identification card	
+e	🪫	Low battery	
+e	🪬	Hamsa	
+e	🪭	Folding hand fan	
+e	🪮	Hair pick	
+e	🪯	Khanda	
+e	🪰	Fly	
+e	🪱	Worm	
+e	🪲	Beetle	
+e	🪳	Cockroach	
+e	🪴	Potted plant	
+e	🪵	Wood	
+e	🪶	Feather	
+e	🪷	Lotus	
+e	🪸	Coral	
+e	🪹	Empty nest	
+e	🪺	Nest with eggs	
+e	🪻	Hyacinth	
+e	🪼	Jellyfish	
+e	🪽	Wing	
+e	🪾	Leafless tree	
+e	🪿	Goose	
+e	🫀	Anatomical heart	
+e	🫁	Lungs	
+e	🫂	People hugging	
+e	🫃	Pregnant man	
+e	🫄	Pregnant person	
+e	🫅	Person with crown	
+e	🫆	Fingerprint	
+e	🫎	Moose	
+e	🫏	Donkey	
+e	🫐	Blueberries	
+e	🫑	Bell pepper	
+e	🫒	Olive	
+e	🫓	Flatbread	
+e	🫔	Tamale	
+e	🫕	Fondue	
+e	🫖	Teapot	
+e	🫗	Pouring liquid	
+e	🫘	Beans	
+e	🫙	Jar	
+e	🫚	Ginger root	
+e	🫛	Pea pod	
+e	🫜	Root vegetable	
+e	🫟	Splatter	
+e	🫠	Melting face	
+e	🫡	Saluting face	
+e	🫢	Face with open eyes and hand over mouth	
+e	🫣	Face with peeking eye	
+e	🫤	Face with diagonal mouth	
+e	🫥	Dotted line face	
+e	🫦	Biting lip	
+e	🫧	Bubbles	
+e	🫨	Shaking face	
+e	🫩	Face with bags under eyes	
+e	🫰	Hand with index finger and thumb crossed	
+e	🫱	Rightwards hand	
+e	🫲	Leftwards hand	
+e	🫳	Palm down hand	
+e	🫴	Palm up hand	
+e	🫵	Index pointing at the viewer	
+e	🫶	Heart hands	
+e	🫷	Leftwards pushing hand	
+e	🫸	Rightwards pushing hand	
+e	🌀	Cyclone	
+e	🌁	Foggy	
+e	🌂	Closed umbrella	
+e	🌃	Night with stars	
+e	🌄	Sunrise over mountains	
+e	🌅	Sunrise	
+e	🌆	Cityscape at dusk	
+e	🌇	Sunset over buildings	
+e	🌈	Rainbow	
+e	🌉	Bridge at night	
+e	🌊	Water wave	
+e	🌋	Volcano	
+e	🌌	Milky way	
+e	🌍	Earth globe europe-africa	
+e	🌎	Earth globe americas	
+e	🌏	Earth globe asia-australia	
+e	🌐	Globe with meridians	
+e	🌑	New moon symbol	
+e	🌒	Waxing crescent moon symbol	
+e	🌓	First quarter moon symbol	
+e	🌔	Waxing gibbous moon symbol	
+e	🌕	Full moon symbol	
+e	🌖	Waning gibbous moon symbol	
+e	🌗	Last quarter moon symbol	
+e	🌘	Waning crescent moon symbol	
+e	🌙	Crescent moon	
+e	🌚	New moon with face	
+e	🌛	First quarter moon with face	
+e	🌜	Last quarter moon with face	
+e	🌝	Full moon with face	
+e	🌞	Sun with face	
+e	🌟	Glowing star	
+e	🌠	Shooting star	
+e	🌡️	Thermometer	
+e	🌤️	White sun with small cloud	
+e	🌥️	White sun behind cloud	
+e	🌦️	White sun behind cloud with rain	
+e	🌧️	Cloud with rain	
+e	🌨️	Cloud with snow	
+e	🌩️	Cloud with lightning	
+e	🌪️	Cloud with tornado	
+e	🌫️	Fog	
+e	🌬️	Wind blowing face	
+e	🌭	Hot dog	
+e	🌮	Taco	
+e	🌯	Burrito	
+e	🌰	Chestnut	
+e	🌱	Seedling	
+e	🌲	Evergreen tree	
+e	🌳	Deciduous tree	
+e	🌴	Palm tree	
+e	🌵	Cactus	
+e	🌶️	Hot pepper	
+e	🌷	Tulip	
+e	🌸	Cherry blossom	
+e	🌹	Rose	
+e	🌺	Hibiscus	
+e	🌻	Sunflower	
+e	🌼	Blossom	
+e	🌽	Ear of maize	
+e	🌾	Ear of rice	
+e	🌿	Herb	
+e	🍀	Four leaf clover	
+e	🍁	Maple leaf	
+e	🍂	Fallen leaf	
+e	🍃	Leaf fluttering in wind	
+e	🍄	Mushroom	
+e	🍅	Tomato	
+e	🍆	Aubergine	
+e	🍇	Grapes	
+e	🍈	Melon	
+e	🍉	Watermelon	
+e	🍊	Tangerine	
+e	🍋	Lemon	
+e	🍌	Banana	
+e	🍍	Pineapple	
+e	🍎	Red apple	
+e	🍏	Green apple	
+e	🍐	Pear	
+e	🍑	Peach	
+e	🍒	Cherries	
+e	🍓	Strawberry	
+e	🍔	Hamburger	
+e	🍕	Slice of pizza	
+e	🍖	Meat on bone	
+e	🍗	Poultry leg	
+e	🍘	Rice cracker	
+e	🍙	Rice ball	
+e	🍚	Cooked rice	
+e	🍛	Curry and rice	
+e	🍜	Steaming bowl	
+e	🍝	Spaghetti	
+e	🍞	Bread	
+e	🍟	French fries	
+e	🍠	Roasted sweet potato	
+e	🍡	Dango	
+e	🍢	Oden	
+e	🍣	Sushi	
+e	🍤	Fried shrimp	
+e	🍥	Fish cake with swirl design	
+e	🍦	Soft ice cream	
+e	🍧	Shaved ice	
+e	🍨	Ice cream	
+e	🍩	Doughnut	
+e	🍪	Cookie	
+e	🍫	Chocolate bar	
+e	🍬	Candy	
+e	🍭	Lollipop	
+e	🍮	Custard	
+e	🍯	Honey pot	
+e	🍰	Shortcake	
+e	🍱	Bento box	
+e	🍲	Pot of food	
+e	🍳	Cooking	
+e	🍴	Fork and knife	
+e	🍵	Teacup without handle	
+e	🍶	Sake bottle and cup	
+e	🍷	Wine glass	
+e	🍸	Cocktail glass	
+e	🍹	Tropical drink	
+e	🍺	Beer mug	
+e	🍻	Clinking beer mugs	
+e	🍼	Baby bottle	
+e	🍽️	Fork and knife with plate	
+e	🍾	Bottle with popping cork	
+e	🍿	Popcorn	
+e	🎀	Ribbon	
+e	🎁	Wrapped present	
+e	🎂	Birthday cake	
+e	🎃	Jack-o-lantern	
+e	🎄	Christmas tree	
+e	🎅	Father christmas	
+e	🎆	Fireworks	
+e	🎇	Firework sparkler	
+e	🎈	Balloon	
+e	🎉	Party popper	
+e	🎊	Confetti ball	
+e	🎋	Tanabata tree	
+e	🎌	Crossed flags	
+e	🎍	Pine decoration	
+e	🎎	Japanese dolls	
+e	🎏	Carp streamer	
+e	🎐	Wind chime	
+e	🎑	Moon viewing ceremony	
+e	🎒	School satchel	
+e	🎓	Graduation cap	
+e	🎖️	Military medal	
+e	🎗️	Reminder ribbon	
+e	🎙️	Studio microphone	
+e	🎚️	Level slider	
+e	🎛️	Control knobs	
+e	🎞️	Film frames	
+e	🎟️	Admission tickets	
+e	🎠	Carousel horse	
+e	🎡	Ferris wheel	
+e	🎢	Roller coaster	
+e	🎣	Fishing pole and fish	
+e	🎤	Microphone	
+e	🎥	Movie camera	
+e	🎦	Cinema	
+e	🎧	Headphone	
+e	🎨	Artist palette	
+e	🎩	Top hat	
+e	🎪	Circus tent	
+e	🎫	Ticket	
+e	🎬	Clapper board	
+e	🎭	Performing arts	
+e	🎮	Video game	
+e	🎯	Direct hit	
+e	🎰	Slot machine	
+e	🎱	Billiards	
+e	🎲	Game die	
+e	🎳	Bowling	
+e	🎴	Flower playing cards	
+e	🎵	Musical note	
+e	🎶	Multiple musical notes	
+e	🎷	Saxophone	
+e	🎸	Guitar	
+e	🎹	Musical keyboard	
+e	🎺	Trumpet	
+e	🎻	Violin	
+e	🎼	Musical score	
+e	🎽	Running shirt with sash	
+e	🎾	Tennis racquet and ball	
+e	🎿	Ski and ski boot	
+e	🏀	Basketball and hoop	
+e	🏁	Chequered flag	
+e	🏂	Snowboarder	
+e	🏃	Runner	
+e	🏄	Surfer	
+e	🏅	Sports medal	
+e	🏆	Trophy	
+e	🏇	Horse racing	
+e	🏈	American football	
+e	🏉	Rugby football	
+e	🏊	Swimmer	
+e	🏋️	Weight lifter	
+e	🏌️	Golfer	
+e	🏍️	Racing motorcycle	
+e	🏎️	Racing car	
+e	🏏	Cricket bat and ball	
+e	🏐	Volleyball	
+e	🏑	Field hockey stick and ball	
+e	🏒	Ice hockey stick and puck	
+e	🏓	Table tennis paddle and ball	
+e	🏔️	Snow capped mountain	
+e	🏕️	Camping	
+e	🏖️	Beach with umbrella	
+e	🏗️	Building construction	
+e	🏘️	House buildings	
+e	🏙️	Cityscape	
+e	🏚️	Derelict house building	
+e	🏛️	Classical building	
+e	🏜️	Desert	
+e	🏝️	Desert island	
+e	🏞️	National park	
+e	🏟️	Stadium	
+e	🏠	House building	
+e	🏡	House with garden	
+e	🏢	Office building	
+e	🏣	Japanese post office	
+e	🏤	European post office	
+e	🏥	Hospital	
+e	🏦	Bank	
+e	🏧	Automated teller machine	
+e	🏨	Hotel	
+e	🏩	Love hotel	
+e	🏪	Convenience store	
+e	🏫	School	
+e	🏬	Department store	
+e	🏭	Factory	
+e	🏮	Izakaya lantern	
+e	🏯	Japanese castle	
+e	🏰	European castle	
+e	🏳️	Waving white flag	
+e	🏴	Waving black flag	
+e	🏵️	Rosette	
+e	🏷️	Label	
+e	🏸	Badminton racquet and shuttlecock	
+e	🏹	Bow and arrow	
+e	🏺	Amphora	
+e	🐀	Rat	
+e	🐁	Mouse	
+e	🐂	Ox	
+e	🐃	Water buffalo	
+e	🐄	Cow	
+e	🐅	Tiger	
+e	🐆	Leopard	
+e	🐇	Rabbit	
+e	🐈	Cat	
+e	🐉	Dragon	
+e	🐊	Crocodile	
+e	🐋	Whale	
+e	🐌	Snail	
+e	🐍	Snake	
+e	🐎	Horse	
+e	🐏	Ram	
+e	🐐	Goat	
+e	🐑	Sheep	
+e	🐒	Monkey	
+e	🐓	Rooster	
+e	🐔	Chicken	
+e	🐕	Dog	
+e	🐖	Pig	
+e	🐗	Boar	
+e	🐘	Elephant	
+e	🐙	Octopus	
+e	🐚	Spiral shell	
+e	🐛	Bug	
+e	🐜	Ant	
+e	🐝	Honeybee	
+e	🐞	Lady beetle	
+e	🐟	Fish	
+e	🐠	Tropical fish	
+e	🐡	Blowfish	
+e	🐢	Turtle	
+e	🐣	Hatching chick	
+e	🐤	Baby chick	
+e	🐥	Front-facing baby chick	
+e	🐦	Bird	
+e	🐧	Penguin	
+e	🐨	Koala	
+e	🐩	Poodle	
+e	🐪	Dromedary camel	
+e	🐫	Bactrian camel	
+e	🐬	Dolphin	
+e	🐭	Mouse face	
+e	🐮	Cow face	
+e	🐯	Tiger face	
+e	🐰	Rabbit face	
+e	🐱	Cat face	
+e	🐲	Dragon face	
+e	🐳	Spouting whale	
+e	🐴	Horse face	
+e	🐵	Monkey face	
+e	🐶	Dog face	
+e	🐷	Pig face	
+e	🐸	Frog face	
+e	🐹	Hamster face	
+e	🐺	Wolf face	
+e	🐻	Bear face	
+e	🐼	Panda face	
+e	🐽	Pig nose	
+e	🐾	Paw prints	
+e	🐿️	Chipmunk	
+e	👀	Eyes	
+e	👁️	Eye	
+e	👂	Ear	
+e	👃	Nose	
+e	👄	Mouth	
+e	👅	Tongue	
+e	👆	White up pointing backhand index	
+e	👇	White down pointing backhand index	
+e	👈	White left pointing backhand index	
+e	👉	White right pointing backhand index	
+e	👊	Fisted hand sign	
+e	👋	Waving hand sign	
+e	👌	Ok hand sign	
+e	👍	Thumbs up sign	
+e	👎	Thumbs down sign	
+e	👏	Clapping hands sign	
+e	👐	Open hands sign	
+e	👑	Crown	
+e	👒	Womans hat	
+e	👓	Eyeglasses	
+e	👔	Necktie	
+e	👕	T-shirt	
+e	👖	Jeans	
+e	👗	Dress	
+e	👘	Kimono	
+e	👙	Bikini	
+e	👚	Womans clothes	
+e	👛	Purse	
+e	👜	Handbag	
+e	👝	Pouch	
+e	👞	Mans shoe	
+e	👟	Athletic shoe	
+e	👠	High-heeled shoe	
+e	👡	Womans sandal	
+e	👢	Womans boots	
+e	👣	Footprints	
+e	👤	Bust in silhouette	
+e	👥	Busts in silhouette	
+e	👦	Boy	
+e	👧	Girl	
+e	👨	Man	
+e	👩	Woman	
+e	👪	Family	
+e	👫	Man and woman holding hands	
+e	👬	Two men holding hands	
+e	👭	Two women holding hands	
+e	👮	Police officer	
+e	👯	Woman with bunny ears	
+e	👰	Bride with veil	
+e	👱	Person with blond hair	
+e	👲	Man with gua pi mao	
+e	👳	Man with turban	
+e	👴	Older man	
+e	👵	Older woman	
+e	👶	Baby	
+e	👷	Construction worker	
+e	👸	Princess	
+e	👹	Japanese ogre	
+e	👺	Japanese goblin	
+e	👻	Ghost	
+e	👼	Baby angel	
+e	👽	Extraterrestrial alien	
+e	👾	Alien monster	
+e	👿	Imp	
+e	💀	Skull	
+e	💁	Information desk person	
+e	💂	Guardsman	
+e	💃	Dancer	
+e	💄	Lipstick	
+e	💅	Nail polish	
+e	💆	Face massage	
+e	💇	Haircut	
+e	💈	Barber pole	
+e	💉	Syringe	
+e	💊	Pill	
+e	💋	Kiss mark	
+e	💌	Love letter	
+e	💍	Ring	
+e	💎	Gem stone	
+e	💏	Kiss	
+e	💐	Bouquet	
+e	💑	Couple with heart	
+e	💒	Wedding	
+e	💓	Beating heart	
+e	💔	Broken heart	
+e	💕	Two hearts	
+e	💖	Sparkling heart	
+e	💗	Growing heart	
+e	💘	Heart with arrow	
+e	💙	Blue heart	
+e	💚	Green heart	
+e	💛	Yellow heart	
+e	💜	Purple heart	
+e	💝	Heart with ribbon	
+e	💞	Revolving hearts	
+e	💟	Heart decoration	
+e	💠	Diamond shape with a dot inside	
+e	💡	Electric light bulb	
+e	💢	Anger symbol	
+e	💣	Bomb	
+e	💤	Sleeping symbol	
+e	💥	Collision symbol	
+e	💦	Splashing sweat symbol	
+e	💧	Droplet	
+e	💨	Dash symbol	
+e	💩	Pile of poo	
+e	💪	Flexed biceps	
+e	💫	Dizzy symbol	
+e	💬	Speech balloon	
+e	💭	Thought balloon	
+e	💮	White flower	
+e	💯	Hundred points symbol	
+e	💰	Money bag	
+e	💱	Currency exchange	
+e	💲	Heavy dollar sign	
+e	💳	Credit card	
+e	💴	Banknote with yen sign	
+e	💵	Banknote with dollar sign	
+e	💶	Banknote with euro sign	
+e	💷	Banknote with pound sign	
+e	💸	Money with wings	
+e	💹	Chart with upwards trend and yen sign	
+e	💺	Seat	
+e	💻	Personal computer	
+e	💼	Briefcase	
+e	💽	Minidisc	
+e	💾	Floppy disk	
+e	💿	Optical disc	
+e	📀	Dvd	
+e	📁	File folder	
+e	📂	Open file folder	
+e	📃	Page with curl	
+e	📄	Page facing up	
+e	📅	Calendar	
+e	📆	Tear-off calendar	
+e	📇	Card index	
+e	📈	Chart with upwards trend	
+e	📉	Chart with downwards trend	
+e	📊	Bar chart	
+e	📋	Clipboard	
+e	📌	Pushpin	
+e	📍	Round pushpin	
+e	📎	Paperclip	
+e	📏	Straight ruler	
+e	📐	Triangular ruler	
+e	📑	Bookmark tabs	
+e	📒	Ledger	
+e	📓	Notebook	
+e	📔	Notebook with decorative cover	
+e	📕	Closed book	
+e	📖	Open book	
+e	📗	Green book	
+e	📘	Blue book	
+e	📙	Orange book	
+e	📚	Books	
+e	📛	Name badge	
+e	📜	Scroll	
+e	📝	Memo	
+e	📞	Telephone receiver	
+e	📟	Pager	
+e	📠	Fax machine	
+e	📡	Satellite antenna	
+e	📢	Public address loudspeaker	
+e	📣	Cheering megaphone	
+e	📤	Outbox tray	
+e	📥	Inbox tray	
+e	📦	Package	
+e	📧	E-mail symbol	
+e	📨	Incoming envelope	
+e	📩	Envelope with downwards arrow above	
+e	📪	Closed mailbox with lowered flag	
+e	📫	Closed mailbox with raised flag	
+e	📬	Open mailbox with raised flag	
+e	📭	Open mailbox with lowered flag	
+e	📮	Postbox	
+e	📯	Postal horn	
+e	📰	Newspaper	
+e	📱	Mobile phone	
+e	📲	Mobile phone with rightwards arrow at left	
+e	📳	Vibration mode	
+e	📴	Mobile phone off	
+e	📵	No mobile phones	
+e	📶	Antenna with bars	
+e	📷	Camera	
+e	📸	Camera with flash	
+e	📹	Video camera	
+e	📺	Television	
+e	📻	Radio	
+e	📼	Videocassette	
+e	📽️	Film projector	
+e	📿	Prayer beads	
+e	🔀	Twisted rightwards arrows	
+e	🔁	Clockwise rightwards and leftwards open circle arrows	
+e	🔂	Clockwise rightwards and leftwards open circle arrows with circled one overlay	
+e	🔃	Clockwise downwards and upwards open circle arrows	
+e	🔄	Anticlockwise downwards and upwards open circle arrows	
+e	🔅	Low brightness symbol	
+e	🔆	High brightness symbol	
+e	🔇	Speaker with cancellation stroke	
+e	🔈	Speaker	
+e	🔉	Speaker with one sound wave	
+e	🔊	Speaker with three sound waves	
+e	🔋	Battery	
+e	🔌	Electric plug	
+e	🔍	Left-pointing magnifying glass	
+e	🔎	Right-pointing magnifying glass	
+e	🔏	Lock with ink pen	
+e	🔐	Closed lock with key	
+e	🔑	Key	
+e	🔒	Lock	
+e	🔓	Open lock	
+e	🔔	Bell	
+e	🔕	Bell with cancellation stroke	
+e	🔖	Bookmark	
+e	🔗	Link symbol	
+e	🔘	Radio button	
+e	🔙	Back with leftwards arrow above	
+e	🔚	End with leftwards arrow above	
+e	🔛	On with exclamation mark with left right arrow above	
+e	🔜	Soon with rightwards arrow above	
+e	🔝	Top with upwards arrow above	
+e	🔞	No one under eighteen symbol	
+e	🔟	Keycap ten	
+e	🔠	Input symbol for latin capital letters	
+e	🔡	Input symbol for latin small letters	
+e	🔢	Input symbol for numbers	
+e	🔣	Input symbol for symbols	
+e	🔤	Input symbol for latin letters	
+e	🔥	Fire	
+e	🔦	Electric torch	
+e	🔧	Wrench	
+e	🔨	Hammer	
+e	🔩	Nut and bolt	
+e	🔪	Hocho	
+e	🔫	Pistol	
+e	🔬	Microscope	
+e	🔭	Telescope	
+e	🔮	Crystal ball	
+e	🔯	Six pointed star with middle dot	
+e	🔰	Japanese symbol for beginner	
+e	🔱	Trident emblem	
+e	🔲	Black square button	
+e	🔳	White square button	
+e	🔴	Large red circle	
+e	🔵	Large blue circle	
+e	🔶	Large orange diamond	
+e	🔷	Large blue diamond	
+e	🔸	Small orange diamond	
+e	🔹	Small blue diamond	
+e	🔺	Up-pointing red triangle	
+e	🔻	Down-pointing red triangle	
+e	🔼	Up-pointing small red triangle	
+e	🔽	Down-pointing small red triangle	
+e	🕉️	Om symbol	
+e	🕊️	Dove of peace	
+e	🕋	Kaaba	
+e	🕌	Mosque	
+e	🕍	Synagogue	
+e	🕎	Menorah with nine branches	
+e	🕐	Clock face one oclock	
+e	🕑	Clock face two oclock	
+e	🕒	Clock face three oclock	
+e	🕓	Clock face four oclock	
+e	🕔	Clock face five oclock	
+e	🕕	Clock face six oclock	
+e	🕖	Clock face seven oclock	
+e	🕗	Clock face eight oclock	
+e	🕘	Clock face nine oclock	
+e	🕙	Clock face ten oclock	
+e	🕚	Clock face eleven oclock	
+e	🕛	Clock face twelve oclock	
+e	🕜	Clock face one-thirty	
+e	🕝	Clock face two-thirty	
+e	🕞	Clock face three-thirty	
+e	🕟	Clock face four-thirty	
+e	🕠	Clock face five-thirty	
+e	🕡	Clock face six-thirty	
+e	🕢	Clock face seven-thirty	
+e	🕣	Clock face eight-thirty	
+e	🕤	Clock face nine-thirty	
+e	🕥	Clock face ten-thirty	
+e	🕦	Clock face eleven-thirty	
+e	🕧	Clock face twelve-thirty	
+e	🕯️	Candle	
+e	🕰️	Mantelpiece clock	
+e	🕳️	Hole	
+e	🕴️	Man in business suit levitating	
+e	🕵️	Sleuth or spy	
+e	🕶️	Dark sunglasses	
+e	🕷️	Spider	
+e	🕸️	Spider web	
+e	🕹️	Joystick	
+e	🕺	Man dancing	
+e	🖇️	Linked paperclips	
+e	🖊️	Lower left ballpoint pen	
+e	🖋️	Lower left fountain pen	
+e	🖌️	Lower left paintbrush	
+e	🖍️	Lower left crayon	
+e	🖐️	Raised hand with fingers splayed	
+e	🖕	Reversed hand with middle finger extended	
+e	🖖	Raised hand with part between middle and ring fingers	
+e	🖤	Black heart	
+e	🖥️	Desktop computer	
+e	🖨️	Printer	
+e	🖱️	Three button mouse	
+e	🖲️	Trackball	
+e	🖼️	Frame with picture	
+e	🗂️	Card index dividers	
+e	🗃️	Card file box	
+e	🗄️	File cabinet	
+e	🗑️	Wastebasket	
+e	🗒️	Spiral note pad	
+e	🗓️	Spiral calendar pad	
+e	🗜️	Compression	
+e	🗝️	Old key	
+e	🗞️	Rolled-up newspaper	
+e	🗡️	Dagger knife	
+e	🗣️	Speaking head in silhouette	
+e	🗨️	Left speech bubble	
+e	🗯️	Right anger bubble	
+e	🗳️	Ballot box with ballot	
+e	🗺️	World map	
+e	🗻	Mount fuji	
+e	🗼	Tokyo tower	
+e	🗽	Statue of liberty	
+e	🗾	Silhouette of japan	
+e	🗿	Moyai	
+e	🚀	Rocket	
+e	🚁	Helicopter	
+e	🚂	Steam locomotive	
+e	🚃	Railway car	
+e	🚄	High-speed train	
+e	🚅	High-speed train with bullet nose	
+e	🚆	Train	
+e	🚇	Metro	
+e	🚈	Light rail	
+e	🚉	Station	
+e	🚊	Tram	
+e	🚋	Tram car	
+e	🚌	Bus	
+e	🚍	Oncoming bus	
+e	🚎	Trolleybus	
+e	🚏	Bus stop	
+e	🚐	Minibus	
+e	🚑	Ambulance	
+e	🚒	Fire engine	
+e	🚓	Police car	
+e	🚔	Oncoming police car	
+e	🚕	Taxi	
+e	🚖	Oncoming taxi	
+e	🚗	Automobile	
+e	🚘	Oncoming automobile	
+e	🚙	Recreational vehicle	
+e	🚚	Delivery truck	
+e	🚛	Articulated lorry	
+e	🚜	Tractor	
+e	🚝	Monorail	
+e	🚞	Mountain railway	
+e	🚟	Suspension railway	
+e	🚠	Mountain cableway	
+e	🚡	Aerial tramway	
+e	🚢	Ship	
+e	🚣	Rowboat	
+e	🚤	Speedboat	
+e	🚥	Horizontal traffic light	
+e	🚦	Vertical traffic light	
+e	🚧	Construction sign	
+e	🚨	Police cars revolving light	
+e	🚩	Triangular flag on post	
+e	🚪	Door	
+e	🚫	No entry sign	
+e	🚬	Smoking symbol	
+e	🚭	No smoking symbol	
+e	🚮	Put litter in its place symbol	
+e	🚯	Do not litter symbol	
+e	🚰	Potable water symbol	
+e	🚱	Non-potable water symbol	
+e	🚲	Bicycle	
+e	🚳	No bicycles	
+e	🚴	Bicyclist	
+e	🚵	Mountain bicyclist	
+e	🚶	Pedestrian	
+e	🚷	No pedestrians	
+e	🚸	Children crossing	
+e	🚹	Mens symbol	
+e	🚺	Womens symbol	
+e	🚻	Restroom	
+e	🚼	Baby symbol	
+e	🚽	Toilet	
+e	🚾	Water closet	
+e	🚿	Shower	
+e	🛀	Bath	
+e	🛁	Bathtub	
+e	🛂	Passport control	
+e	🛃	Customs	
+e	🛄	Baggage claim	
+e	🛅	Left luggage	
+e	🛋️	Couch and lamp	
+e	🛌	Sleeping accommodation	
+e	🛍️	Shopping bags	
+e	🛎️	Bellhop bell	
+e	🛏️	Bed	
+e	🛐	Place of worship	
+e	🛑	Octagonal sign	
+e	🛒	Shopping trolley	
+e	🛕	Hindu temple	
+e	🛖	Hut	
+e	🛗	Elevator	
+e	🛜	Wireless	
+e	🛝	Playground slide	
+e	🛞	Wheel	
+e	🛟	Ring buoy	
+e	🛠️	Hammer and wrench	
+e	🛡️	Shield	
+e	🛢️	Oil drum	
+e	🛣️	Motorway	
+e	🛤️	Railway track	
+e	🛥️	Motor boat	
+e	🛩️	Small airplane	
+e	🛫	Airplane departure	
+e	🛬	Airplane arriving	
+e	🛰️	Satellite	
+e	🛳️	Passenger ship	
+e	🛴	Scooter	
+e	🛵	Motor scooter	
+e	🛶	Canoe	
+e	🛷	Sled	
+e	🛸	Flying saucer	
+e	🛹	Skateboard	
+e	🛺	Auto rickshaw	
+e	🛻	Pickup truck	
+e	🛼	Roller skate	
+e	🟠	Large orange circle	
+e	🟡	Large yellow circle	
+e	🟢	Large green circle	
+e	🟣	Large purple circle	
+e	🟤	Large brown circle	
+e	🟥	Large red square	
+e	🟦	Large blue square	
+e	🟧	Large orange square	
+e	🟨	Large yellow square	
+e	🟩	Large green square	
+e	🟪	Large purple square	
+e	🟫	Large brown square	
+e	🟰	Heavy equals sign	
+e	☀️	Black sun with rays	
+e	☁️	Cloud	
+e	☂️	Umbrella	
+e	☃️	Snowman	
+e	☄️	Comet	
+e	☎️	Black telephone	
+e	☑️	Ballot box with check	
+e	☔	Umbrella with rain drops	
+e	☕	Hot beverage	
+e	☘️	Shamrock	
+e	☝️	White up pointing index	
+e	☠️	Skull and crossbones	
+e	☢️	Radioactive sign	
+e	☣️	Biohazard sign	
+e	☦️	Orthodox cross	
+e	☪️	Star and crescent	
+e	☮️	Peace symbol	
+e	☯️	Yin yang	
+e	☸️	Wheel of dharma	
+e	☹️	White frowning face	
+e	☺️	White smiling face	
+e	♀️	Female sign	
+e	♂️	Male sign	
+e	♈	Aries	
+e	♉	Taurus	
+e	♊	Gemini	
+e	♋	Cancer	
+e	♌	Leo	
+e	♍	Virgo	
+e	♎	Libra	
+e	♏	Scorpius	
+e	♐	Sagittarius	
+e	♑	Capricorn	
+e	♒	Aquarius	
+e	♓	Pisces	
+e	♟️	Black chess pawn	
+e	♠️	Black spade suit	
+e	♣️	Black club suit	
+e	♥️	Black heart suit	
+e	♦️	Black diamond suit	
+e	♨️	Hot springs	
+e	♻️	Black universal recycling symbol	
+e	♾️	Permanent paper sign	
+e	♿	Wheelchair symbol	
+e	⚒️	Hammer and pick	
+e	⚓	Anchor	
+e	⚔️	Crossed swords	
+e	⚕️	Staff of aesculapius	
+e	⚖️	Scales	
+e	⚗️	Alembic	
+e	⚙️	Gear	
+e	⚛️	Atom symbol	
+e	⚜️	Fleur-de-lis	
+e	⚠️	Warning sign	
+e	⚡	High voltage sign	
+e	⚧️	Male with stroke and male and female sign	
+e	⚪	Medium white circle	
+e	⚫	Medium black circle	
+e	⚰️	Coffin	
+e	⚱️	Funeral urn	
+e	⚽	Soccer ball	
+e	⚾	Baseball	
+e	⛄	Snowman without snow	
+e	⛅	Sun behind cloud	
+e	⛈️	Thunder cloud and rain	
+e	⛎	Ophiuchus	
+e	⛏️	Pick	
+e	⛑️	Helmet with white cross	
+e	⛓️	Chains	
+e	⛔	No entry	
+e	⛩️	Shinto shrine	
+e	⛪	Church	
+e	⛰️	Mountain	
+e	⛱️	Umbrella on ground	
+e	⛲	Fountain	
+e	⛳	Flag in hole	
+e	⛴️	Ferry	
+e	⛵	Sailboat	
+e	⛷️	Skier	
+e	⛸️	Ice skate	
+e	⛹️	Person with ball	
+e	⛺	Tent	
+e	⛽	Fuel pump	
+e	✂️	Black scissors	
+e	✅	White heavy check mark	
+e	✈️	Airplane	
+e	✉️	Envelope	
+e	✊	Raised fist	
+e	✋	Raised hand	
+e	✌️	Victory hand	
+e	✍️	Writing hand	
+e	✏️	Pencil	
+e	✒️	Black nib	
+e	✔️	Heavy check mark	
+e	✖️	Heavy multiplication x	
+e	✝️	Latin cross	
+e	✡️	Star of david	
+e	✨	Sparkles	
+e	✳️	Eight spoked asterisk	
+e	✴️	Eight pointed black star	
+e	❄️	Snowflake	
+e	❇️	Sparkle	
+e	❌	Cross mark	
+e	❎	Negative squared cross mark	
+e	❓	Black question mark ornament	
+e	❔	White question mark ornament	
+e	❕	White exclamation mark ornament	
+e	❗	Heavy exclamation mark symbol	
+e	❣️	Heavy heart exclamation mark ornament	
+e	❤️	Heavy black heart	red love
+e	➕	Heavy plus sign	
+e	➖	Heavy minus sign	
+e	➗	Heavy division sign	
+e	➡️	Black rightwards arrow	
+e	➰	Curly loop	
+e	➿	Double curly loop	
+e	⬅️	Leftwards black arrow	
+e	⬆️	Upwards black arrow	
+e	⬇️	Downwards black arrow	
+e	⬛	Black large square	
+e	⬜	White large square	
+e	⭐	White medium star	
+e	⭕	Heavy large circle	
+e	⌚	Watch	
+e	⌛	Hourglass	
+e	⌨️	Keyboard	
+e	⏏️	Eject symbol	
+e	⏩	Black right-pointing double triangle	
+e	⏪	Black left-pointing double triangle	
+e	⏫	Black up-pointing double triangle	
+e	⏬	Black down-pointing double triangle	
+e	⏭️	Black right-pointing double triangle with vertical bar	
+e	⏮️	Black left-pointing double triangle with vertical bar	
+e	⏯️	Black right-pointing triangle with double vertical bar	
+e	⏰	Alarm clock	
+e	⏱️	Stopwatch	
+e	⏲️	Timer clock	
+e	⏳	Hourglass with flowing sand	
+e	⏸️	Double vertical bar	
+e	⏹️	Black square for stop	
+e	⏺️	Black circle for record	
+e	Ⓜ️	Circled latin capital letter m	
+e	▪️	Black small square	
+e	▫️	White small square	
+e	▶️	Black right-pointing triangle	
+e	◀️	Black left-pointing triangle	
+e	◻️	White medium square	
+e	◼️	Black medium square	
+e	◽	White medium small square	
+e	◾	Black medium small square	
+e	↔️	Left right arrow	
+e	↕️	Up down arrow	
+e	↖️	North west arrow	
+e	↗️	North east arrow	
+e	↘️	South east arrow	
+e	↙️	South west arrow	
+e	↩️	Leftwards arrow with hook	
+e	↪️	Rightwards arrow with hook	
+e	⤴️	Arrow pointing rightwards then curving upwards	
+e	⤵️	Arrow pointing rightwards then curving downwards	
+e	🀄	Mahjong tile red dragon	
+e	🃏	Playing card black joker	
+e	🅰️	Negative squared latin capital letter a	
+e	🅱️	Negative squared latin capital letter b	
+e	🅾️	Negative squared latin capital letter o	
+e	🅿️	Negative squared latin capital letter p	
+e	🆎	Negative squared ab	
+e	🆑	Squared cl	
+e	🆒	Squared cool	
+e	🆓	Squared free	
+e	🆔	Squared id	
+e	🆕	Squared new	
+e	🆖	Squared ng	
+e	🆗	Squared ok	
+e	🆘	Squared sos	
+e	🆙	Squared up with exclamation mark	
+e	🆚	Squared vs	
+e	🈁	Squared katakana koko	
+e	🈂️	Squared katakana sa	
+e	🈚	Squared cjk unified ideograph-7121	
+e	🈯	Squared cjk unified ideograph-6307	
+e	🈲	Squared cjk unified ideograph-7981	
+e	🈳	Squared cjk unified ideograph-7a7a	
+e	🈴	Squared cjk unified ideograph-5408	
+e	🈵	Squared cjk unified ideograph-6e80	
+e	🈶	Squared cjk unified ideograph-6709	
+e	🈷️	Squared cjk unified ideograph-6708	
+e	🈸	Squared cjk unified ideograph-7533	
+e	🈹	Squared cjk unified ideograph-5272	
+e	🈺	Squared cjk unified ideograph-55b6	
+e	🉐	Circled ideograph advantage	
+e	🉑	Circled ideograph accept	
+e	〰️	Wavy dash	
+e	〽️	Part alternation mark	
+e	㊗️	Circled ideograph congratulation	
+e	㊙️	Circled ideograph secret	
+e	‼️	Double exclamation mark	
+e	⁉️	Exclamation question mark	
+e	™️	Trade mark sign	
+e	ℹ️	Information source	
+e	©️	Copyright sign	
+e	®️	Registered sign	
+e	0️⃣	Keycap 0	zero
+e	1️⃣	Keycap 1	one
+e	2️⃣	Keycap 2	two
+e	3️⃣	Keycap 3	three
+e	4️⃣	Keycap 4	four
+e	5️⃣	Keycap 5	five
+e	6️⃣	Keycap 6	six
+e	7️⃣	Keycap 7	seven
+e	8️⃣	Keycap 8	eight
+e	9️⃣	Keycap 9	nine
+e	*️⃣	Keycap *	asterisk
+e	#️⃣	Keycap #	number sign
+e	🇦🇩	Flag: Andorra	ad
+e	🇦🇪	Flag: United Arab Emirates	ae
+e	🇦🇫	Flag: Afghanistan	af
+e	🇦🇬	Flag: Antigua & Barbuda	ag
+e	🇦🇮	Flag: Anguilla	ai
+e	🇦🇱	Flag: Albania	al
+e	🇦🇲	Flag: Armenia	am
+e	🇦🇴	Flag: Angola	ao
+e	🇦🇶	Flag: Antarctica	aq
+e	🇦🇷	Flag: Argentina	ar
+e	🇦🇸	Flag: Samoa (American)	as
+e	🇦🇹	Flag: Austria	at
+e	🇦🇺	Flag: Australia	au
+e	🇦🇼	Flag: Aruba	aw
+e	🇦🇽	Flag: Åland Islands	ax aland islands
+e	🇦🇿	Flag: Azerbaijan	az
+e	🇧🇦	Flag: Bosnia & Herzegovina	ba
+e	🇧🇧	Flag: Barbados	bb
+e	🇧🇩	Flag: Bangladesh	bd
+e	🇧🇪	Flag: Belgium	be
+e	🇧🇫	Flag: Burkina Faso	bf
+e	🇧🇬	Flag: Bulgaria	bg
+e	🇧🇭	Flag: Bahrain	bh
+e	🇧🇮	Flag: Burundi	bi
+e	🇧🇯	Flag: Benin	bj
+e	🇧🇱	Flag: St Barthelemy	bl
+e	🇧🇲	Flag: Bermuda	bm
+e	🇧🇳	Flag: Brunei	bn
+e	🇧🇴	Flag: Bolivia	bo
+e	🇧🇶	Flag: Caribbean NL	bq
+e	🇧🇷	Flag: Brazil	br
+e	🇧🇸	Flag: Bahamas	bs
+e	🇧🇹	Flag: Bhutan	bt
+e	🇧🇻	Flag: Bouvet Island	bv
+e	🇧🇼	Flag: Botswana	bw
+e	🇧🇾	Flag: Belarus	by
+e	🇧🇿	Flag: Belize	bz
+e	🇨🇦	Flag: Canada	ca
+e	🇨🇨	Flag: Cocos (Keeling) Islands	cc
+e	🇨🇩	Flag: Congo (Dem. Rep.)	cd
+e	🇨🇫	Flag: Central African Rep.	cf
+e	🇨🇬	Flag: Congo (Rep.)	cg
+e	🇨🇭	Flag: Switzerland	ch
+e	🇨🇮	Flag: Côte d’Ivoire	ci cote divoire
+e	🇨🇰	Flag: Cook Islands	ck
+e	🇨🇱	Flag: Chile	cl
+e	🇨🇲	Flag: Cameroon	cm
+e	🇨🇳	Flag: China	cn
+e	🇨🇴	Flag: Colombia	co
+e	🇨🇷	Flag: Costa Rica	cr
+e	🇨🇺	Flag: Cuba	cu
+e	🇨🇻	Flag: Cape Verde	cv
+e	🇨🇼	Flag: Curaçao	cw curacao
+e	🇨🇽	Flag: Christmas Island	cx
+e	🇨🇾	Flag: Cyprus	cy
+e	🇨🇿	Flag: Czech Republic	cz
+e	🇩🇪	Flag: Germany	de
+e	🇩🇯	Flag: Djibouti	dj
+e	🇩🇰	Flag: Denmark	dk
+e	🇩🇲	Flag: Dominica	dm
+e	🇩🇴	Flag: Dominican Republic	do
+e	🇩🇿	Flag: Algeria	dz
+e	🇪🇨	Flag: Ecuador	ec
+e	🇪🇪	Flag: Estonia	ee
+e	🇪🇬	Flag: Egypt	eg
+e	🇪🇭	Flag: Western Sahara	eh
+e	🇪🇷	Flag: Eritrea	er
+e	🇪🇸	Flag: Spain	es
+e	🇪🇹	Flag: Ethiopia	et
+e	🇫🇮	Flag: Finland	fi
+e	🇫🇯	Flag: Fiji	fj
+e	🇫🇰	Flag: Falkland Islands	fk
+e	🇫🇲	Flag: Micronesia	fm
+e	🇫🇴	Flag: Faroe Islands	fo
+e	🇫🇷	Flag: France	fr
+e	🇬🇦	Flag: Gabon	ga
+e	🇬🇧	Flag: Britain (UK)	gb
+e	🇬🇩	Flag: Grenada	gd
+e	🇬🇪	Flag: Georgia	ge
+e	🇬🇫	Flag: French Guiana	gf
+e	🇬🇬	Flag: Guernsey	gg
+e	🇬🇭	Flag: Ghana	gh
+e	🇬🇮	Flag: Gibraltar	gi
+e	🇬🇱	Flag: Greenland	gl
+e	🇬🇲	Flag: Gambia	gm
+e	🇬🇳	Flag: Guinea	gn
+e	🇬🇵	Flag: Guadeloupe	gp
+e	🇬🇶	Flag: Equatorial Guinea	gq
+e	🇬🇷	Flag: Greece	gr
+e	🇬🇸	Flag: South Georgia & the South Sandwich Islands	gs
+e	🇬🇹	Flag: Guatemala	gt
+e	🇬🇺	Flag: Guam	gu
+e	🇬🇼	Flag: Guinea-Bissau	gw
+e	🇬🇾	Flag: Guyana	gy
+e	🇭🇰	Flag: Hong Kong	hk
+e	🇭🇲	Flag: Heard Island & McDonald Islands	hm
+e	🇭🇳	Flag: Honduras	hn
+e	🇭🇷	Flag: Croatia	hr
+e	🇭🇹	Flag: Haiti	ht
+e	🇭🇺	Flag: Hungary	hu
+e	🇮🇩	Flag: Indonesia	id
+e	🇮🇪	Flag: Ireland	ie
+e	🇮🇱	Flag: Israel	il
+e	🇮🇲	Flag: Isle of Man	im
+e	🇮🇳	Flag: India	in
+e	🇮🇴	Flag: British Indian Ocean Territory	io
+e	🇮🇶	Flag: Iraq	iq
+e	🇮🇷	Flag: Iran	ir
+e	🇮🇸	Flag: Iceland	is
+e	🇮🇹	Flag: Italy	it
+e	🇯🇪	Flag: Jersey	je
+e	🇯🇲	Flag: Jamaica	jm
+e	🇯🇴	Flag: Jordan	jo
+e	🇯🇵	Flag: Japan	jp
+e	🇰🇪	Flag: Kenya	ke
+e	🇰🇬	Flag: Kyrgyzstan	kg
+e	🇰🇭	Flag: Cambodia	kh
+e	🇰🇮	Flag: Kiribati	ki
+e	🇰🇲	Flag: Comoros	km
+e	🇰🇳	Flag: St Kitts & Nevis	kn
+e	🇰🇵	Flag: Korea (North)	kp
+e	🇰🇷	Flag: Korea (South)	kr
+e	🇰🇼	Flag: Kuwait	kw
+e	🇰🇾	Flag: Cayman Islands	ky
+e	🇰🇿	Flag: Kazakhstan	kz
+e	🇱🇦	Flag: Laos	la
+e	🇱🇧	Flag: Lebanon	lb
+e	🇱🇨	Flag: St Lucia	lc
+e	🇱🇮	Flag: Liechtenstein	li
+e	🇱🇰	Flag: Sri Lanka	lk
+e	🇱🇷	Flag: Liberia	lr
+e	🇱🇸	Flag: Lesotho	ls
+e	🇱🇹	Flag: Lithuania	lt
+e	🇱🇺	Flag: Luxembourg	lu
+e	🇱🇻	Flag: Latvia	lv
+e	🇱🇾	Flag: Libya	ly
+e	🇲🇦	Flag: Morocco	ma
+e	🇲🇨	Flag: Monaco	mc
+e	🇲🇩	Flag: Moldova	md
+e	🇲🇪	Flag: Montenegro	me
+e	🇲🇫	Flag: St Martin (French)	mf
+e	🇲🇬	Flag: Madagascar	mg
+e	🇲🇭	Flag: Marshall Islands	mh
+e	🇲🇰	Flag: North Macedonia	mk
+e	🇲🇱	Flag: Mali	ml
+e	🇲🇲	Flag: Myanmar (Burma)	mm
+e	🇲🇳	Flag: Mongolia	mn
+e	🇲🇴	Flag: Macau	mo
+e	🇲🇵	Flag: Northern Mariana Islands	mp
+e	🇲🇶	Flag: Martinique	mq
+e	🇲🇷	Flag: Mauritania	mr
+e	🇲🇸	Flag: Montserrat	ms
+e	🇲🇹	Flag: Malta	mt
+e	🇲🇺	Flag: Mauritius	mu
+e	🇲🇻	Flag: Maldives	mv
+e	🇲🇼	Flag: Malawi	mw
+e	🇲🇽	Flag: Mexico	mx
+e	🇲🇾	Flag: Malaysia	my
+e	🇲🇿	Flag: Mozambique	mz
+e	🇳🇦	Flag: Namibia	na
+e	🇳🇨	Flag: New Caledonia	nc
+e	🇳🇪	Flag: Niger	ne
+e	🇳🇫	Flag: Norfolk Island	nf
+e	🇳🇬	Flag: Nigeria	ng
+e	🇳🇮	Flag: Nicaragua	ni
+e	🇳🇱	Flag: Netherlands	nl
+e	🇳🇴	Flag: Norway	no
+e	🇳🇵	Flag: Nepal	np
+e	🇳🇷	Flag: Nauru	nr
+e	🇳🇺	Flag: Niue	nu
+e	🇳🇿	Flag: New Zealand	nz
+e	🇴🇲	Flag: Oman	om
+e	🇵🇦	Flag: Panama	pa
+e	🇵🇪	Flag: Peru	pe
+e	🇵🇫	Flag: French Polynesia	pf
+e	🇵🇬	Flag: Papua New Guinea	pg
+e	🇵🇭	Flag: Philippines	ph
+e	🇵🇰	Flag: Pakistan	pk
+e	🇵🇱	Flag: Poland	pl
+e	🇵🇲	Flag: St Pierre & Miquelon	pm
+e	🇵🇳	Flag: Pitcairn	pn
+e	🇵🇷	Flag: Puerto Rico	pr
+e	🇵🇸	Flag: Palestine	ps
+e	🇵🇹	Flag: Portugal	pt
+e	🇵🇼	Flag: Palau	pw
+e	🇵🇾	Flag: Paraguay	py
+e	🇶🇦	Flag: Qatar	qa
+e	🇷🇪	Flag: Réunion	re reunion
+e	🇷🇴	Flag: Romania	ro
+e	🇷🇸	Flag: Serbia	rs
+e	🇷🇺	Flag: Russia	ru
+e	🇷🇼	Flag: Rwanda	rw
+e	🇸🇦	Flag: Saudi Arabia	sa
+e	🇸🇧	Flag: Solomon Islands	sb
+e	🇸🇨	Flag: Seychelles	sc
+e	🇸🇩	Flag: Sudan	sd
+e	🇸🇪	Flag: Sweden	se
+e	🇸🇬	Flag: Singapore	sg
+e	🇸🇭	Flag: St Helena	sh
+e	🇸🇮	Flag: Slovenia	si
+e	🇸🇯	Flag: Svalbard & Jan Mayen	sj
+e	🇸🇰	Flag: Slovakia	sk
+e	🇸🇱	Flag: Sierra Leone	sl
+e	🇸🇲	Flag: San Marino	sm
+e	🇸🇳	Flag: Senegal	sn
+e	🇸🇴	Flag: Somalia	so
+e	🇸🇷	Flag: Suriname	sr
+e	🇸🇸	Flag: South Sudan	ss
+e	🇸🇹	Flag: Sao Tome & Principe	st
+e	🇸🇻	Flag: El Salvador	sv
+e	🇸🇽	Flag: St Maarten (Dutch)	sx
+e	🇸🇾	Flag: Syria	sy
+e	🇸🇿	Flag: Eswatini (Swaziland)	sz
+e	🇹🇨	Flag: Turks & Caicos Is	tc
+e	🇹🇩	Flag: Chad	td
+e	🇹🇫	Flag: French S. Terr.	tf
+e	🇹🇬	Flag: Togo	tg
+e	🇹🇭	Flag: Thailand	th
+e	🇹🇯	Flag: Tajikistan	tj
+e	🇹🇰	Flag: Tokelau	tk
+e	🇹🇱	Flag: East Timor	tl
+e	🇹🇲	Flag: Turkmenistan	tm
+e	🇹🇳	Flag: Tunisia	tn
+e	🇹🇴	Flag: Tonga	to
+e	🇹🇷	Flag: Turkey	tr
+e	🇹🇹	Flag: Trinidad & Tobago	tt
+e	🇹🇻	Flag: Tuvalu	tv
+e	🇹🇼	Flag: Taiwan	tw
+e	🇹🇿	Flag: Tanzania	tz
+e	🇺🇦	Flag: Ukraine	ua
+e	🇺🇬	Flag: Uganda	ug
+e	🇺🇲	Flag: US minor outlying islands	um
+e	🇺🇸	Flag: United States	us
+e	🇺🇾	Flag: Uruguay	uy
+e	🇺🇿	Flag: Uzbekistan	uz
+e	🇻🇦	Flag: Vatican City	va
+e	🇻🇨	Flag: St Vincent	vc
+e	🇻🇪	Flag: Venezuela	ve
+e	🇻🇬	Flag: Virgin Islands (UK)	vg
+e	🇻🇮	Flag: Virgin Islands (US)	vi
+e	🇻🇳	Flag: Vietnam	vn
+e	🇻🇺	Flag: Vanuatu	vu
+e	🇼🇫	Flag: Wallis & Futuna	wf
+e	🇼🇸	Flag: Samoa (western)	ws
+e	🇾🇪	Flag: Yemen	ye
+e	🇾🇹	Flag: Mayotte	yt
+e	🇿🇦	Flag: South Africa	za
+e	🇿🇲	Flag: Zambia	zm
+e	🇿🇼	Flag: Zimbabwe	zw
+e	🇪🇺	Flag: European Union	eu
+e	🇺🇳	Flag: United Nations	un
+s	–	En dash	minus range
+s	—	Em dash	long
+s	―	Horizontal bar	
+s	‐	Hyphen	dash
+s	‑	Non-breaking hyphen	non breaking
+s	‘	Left single quotation mark	open curly smart
+s	’	Right single quotation mark	close curly smart apostrophe
+s	‚	Single low-9 quotation mark	
+s	“	Left double quotation mark	open curly smart quotes
+s	”	Right double quotation mark	close curly smart quotes
+s	„	Double low-9 quotation mark	
+s	‹	Single left-pointing angle quotation mark	guillemet
+s	›	Single right-pointing angle quotation mark	guillemet
+s	«	Left-pointing double angle quotation mark	guillemet quotes
+s	»	Right-pointing double angle quotation mark	guillemet quotes
+s	…	Horizontal ellipsis	dots
+s	•	Bullet	dot list
+s	·	Middle dot	interpunct
+s	‣	Triangular bullet	
+s	†	Dagger	
+s	‡	Double dagger	
+s	§	Section sign	paragraph
+s	¶	Pilcrow sign	paragraph
+s	¡	Inverted exclamation mark	spanish
+s	¿	Inverted question mark	spanish
+s	‽	Interrobang	
+s	⁂	Asterism	
+s	′	Prime	feet minutes
+s	″	Double prime	inches seconds
+s	‴	Triple prime	
+s	‰	Per mille sign	
+s	‱	Per ten thousand sign	
+s	№	Numero sign	number
+s	©	Copyright sign	(c)
+s	®	Registered sign	(r) registered trademark
+s	™	Trade mark sign	tm trademark
+s	℠	Service mark	
+s	ª	Feminine ordinal indicator	
+s	º	Masculine ordinal indicator	
+s	¦	Broken bar	
+s	¢	Cent sign	
+s	£	Pound sign	gbp
+s	¤	Currency sign	
+s	¥	Yen sign	jpy yuan
+s	ƒ	Latin small letter f with hook	
+s	±	Plus-minus sign	plus or minus
+s	×	Multiplication sign	times multiply
+s	÷	Division sign	divide
+s	¬	Not sign	negation
+s	°	Degree sign	temperature angle
+s	µ	Micro sign	mu micro
+s	¹	Superscript one	
+s	²	Superscript two	squared
+s	³	Superscript three	cubed
+s	¼	Vulgar fraction one quarter	quarter
+s	½	Vulgar fraction one half	half
+s	¾	Vulgar fraction three quarters	
+s	⁄	Fraction slash	
+s	⟨	Mathematical left angle bracket	
+s	⟩	Mathematical right angle bracket	
+s	⌈	Left ceiling	
+s	⌉	Right ceiling	
+s	⌊	Left floor	
+s	⌋	Right floor	
+s	ℂ	Double-struck capital c	
+s	ℕ	Double-struck capital n	
+s	ℙ	Double-struck capital p	
+s	ℚ	Double-struck capital q	
+s	ℝ	Double-struck capital r	
+s	ℤ	Double-struck capital z	
+s	ℵ	Alef symbol	
+s	ℏ	Planck constant over two pi	
+s	ℓ	Script small l	
+s	ℯ	Script small e	
+s	ℹ	Information source	
+s	℃	Degree celsius	celsius
+s	℉	Degree fahrenheit	fahrenheit
+s	Ω	Greek capital letter omega	omega
+s	℮	Estimated symbol	
+s	ϑ	Greek theta symbol	
+s	ϕ	Greek phi symbol	
+s	ϖ	Greek pi symbol	
+s	ϵ	Greek lunate epsilon symbol	
+s	⌘	Command key	cmd place of interest sign looped square
+s	⌥	Option key	alt opt
+s	⇧	Shift key	upwards white arrow
+s	⌃	Control key	ctrl up arrowhead caret
+s	⎋	Escape key	esc broken circle with northwest arrow
+s	⏎	Return key	enter symbol newline
+s	⌤	Enter key	up arrowhead between two horizontal bars
+s	⌫	Delete key	backspace erase to the left
+s	⌦	Forward delete key	erase to the right
+s	⌧	X in a rectangle box	
+s	⇥	Tab key	rightwards arrow to bar
+s	⇤	Back tab key	leftwards arrow to bar shift
+s	⇪	Caps lock key	upwards white arrow from bar
+s	␣	Space key	open box spacebar
+s	⏏	Eject key	
+s	⇞	Page up key	upwards arrow with double stroke
+s	⇟	Page down key	downwards arrow with double stroke
+s	⌨	Keyboard	
+s	⎇	Alternative key	alt
+s	✓	Check mark	tick done
+s	✔	Heavy check mark	tick done
+s	✕	Multiplication x	
+s	✖	Heavy multiplication x	
+s	✗	Ballot x	cross wrong
+s	✘	Heavy ballot x	cross wrong
+s	☐	Ballot box	
+s	☑	Ballot box with check	
+s	☒	Ballot box with x	
+s	★	Black star	
+s	☆	White star	
+s	✦	Black four pointed star	
+s	✧	White four pointed star	
+s	✱	Heavy asterisk	
+s	❤	Heavy black heart	
+s	♡	White heart suit	
+s	♠	Black spade suit	
+s	♣	Black club suit	
+s	♥	Black heart suit	
+s	♦	Black diamond suit	
+s	♤	White spade suit	
+s	♧	White club suit	
+s	♢	White diamond suit	
+s	♩	Quarter note	
+s	♪	Eighth note	
+s	♫	Beamed eighth notes	
+s	♬	Beamed sixteenth notes	
+s	♭	Music flat sign	
+s	♮	Music natural sign	
+s	♯	Music sharp sign	
+s	☀	Black sun with rays	
+s	☁	Cloud	
+s	☂	Umbrella	
+s	☃	Snowman	
+s	☎	Black telephone	
+s	☮	Peace symbol	
+s	☯	Yin yang	
+s	☠	Skull and crossbones	
+s	☢	Radioactive sign	
+s	☣	Biohazard sign	
+s	♀	Female sign	
+s	♂	Male sign	
+s	⚠	Warning sign	
+s	☞	White right pointing index	
+s	☜	White left pointing index	
+s	←	Leftwards arrow	left
+s	↑	Upwards arrow	up
+s	→	Rightwards arrow	right
+s	↓	Downwards arrow	down
+s	↔	Left right arrow	left right
+s	↕	Up down arrow	
+s	↖	North west arrow	
+s	↗	North east arrow	
+s	↘	South east arrow	
+s	↙	South west arrow	
+s	↚	Leftwards arrow with stroke	
+s	↛	Rightwards arrow with stroke	
+s	↜	Leftwards wave arrow	
+s	↝	Rightwards wave arrow	
+s	↞	Leftwards two headed arrow	
+s	↟	Upwards two headed arrow	
+s	↠	Rightwards two headed arrow	
+s	↡	Downwards two headed arrow	
+s	↢	Leftwards arrow with tail	
+s	↣	Rightwards arrow with tail	
+s	↤	Leftwards arrow from bar	
+s	↥	Upwards arrow from bar	
+s	↦	Rightwards arrow from bar	
+s	↧	Downwards arrow from bar	
+s	↨	Up down arrow with base	
+s	↩	Leftwards arrow with hook	return undo
+s	↪	Rightwards arrow with hook	
+s	↫	Leftwards arrow with loop	
+s	↬	Rightwards arrow with loop	
+s	↭	Left right wave arrow	
+s	↮	Left right arrow with stroke	
+s	↯	Downwards zigzag arrow	
+s	↰	Upwards arrow with tip leftwards	
+s	↱	Upwards arrow with tip rightwards	
+s	↲	Downwards arrow with tip leftwards	
+s	↳	Downwards arrow with tip rightwards	
+s	↴	Rightwards arrow with corner downwards	
+s	↵	Downwards arrow with corner leftwards	
+s	↶	Anticlockwise top semicircle arrow	
+s	↷	Clockwise top semicircle arrow	
+s	↸	North west arrow to long bar	
+s	↹	Leftwards arrow to bar over rightwards arrow to bar	
+s	↺	Anticlockwise open circle arrow	
+s	↻	Clockwise open circle arrow	
+s	↼	Leftwards harpoon with barb upwards	
+s	↽	Leftwards harpoon with barb downwards	
+s	↾	Upwards harpoon with barb rightwards	
+s	↿	Upwards harpoon with barb leftwards	
+s	⇀	Rightwards harpoon with barb upwards	
+s	⇁	Rightwards harpoon with barb downwards	
+s	⇂	Downwards harpoon with barb rightwards	
+s	⇃	Downwards harpoon with barb leftwards	
+s	⇄	Rightwards arrow over leftwards arrow	
+s	⇅	Upwards arrow leftwards of downwards arrow	
+s	⇆	Leftwards arrow over rightwards arrow	
+s	⇇	Leftwards paired arrows	
+s	⇈	Upwards paired arrows	
+s	⇉	Rightwards paired arrows	
+s	⇊	Downwards paired arrows	
+s	⇋	Leftwards harpoon over rightwards harpoon	
+s	⇌	Rightwards harpoon over leftwards harpoon	
+s	⇍	Leftwards double arrow with stroke	
+s	⇎	Left right double arrow with stroke	
+s	⇏	Rightwards double arrow with stroke	
+s	⇐	Leftwards double arrow	
+s	⇑	Upwards double arrow	
+s	⇒	Rightwards double arrow	implies right
+s	⇓	Downwards double arrow	
+s	⇔	Left right double arrow	iff equivalent
+s	⇕	Up down double arrow	
+s	⇖	North west double arrow	
+s	⇗	North east double arrow	
+s	⇘	South east double arrow	
+s	⇙	South west double arrow	
+s	⇚	Leftwards triple arrow	
+s	⇛	Rightwards triple arrow	
+s	⇜	Leftwards squiggle arrow	
+s	⇝	Rightwards squiggle arrow	
+s	⇠	Leftwards dashed arrow	
+s	⇡	Upwards dashed arrow	
+s	⇢	Rightwards dashed arrow	
+s	⇣	Downwards dashed arrow	
+s	⇦	Leftwards white arrow	
+s	⇨	Rightwards white arrow	
+s	⇩	Downwards white arrow	
+s	⇫	Upwards white arrow on pedestal	
+s	⇬	Upwards white arrow on pedestal with horizontal bar	
+s	⇭	Upwards white arrow on pedestal with vertical bar	
+s	⇮	Upwards white double arrow	
+s	⇯	Upwards white double arrow on pedestal	
+s	⇰	Rightwards white arrow from wall	
+s	⇱	North west arrow to corner	
+s	⇲	South east arrow to corner	
+s	⇳	Up down white arrow	
+s	⇴	Right arrow with small circle	
+s	⇵	Downwards arrow leftwards of upwards arrow	
+s	⇶	Three rightwards arrows	
+s	⇷	Leftwards arrow with vertical stroke	
+s	⇸	Rightwards arrow with vertical stroke	
+s	⇹	Left right arrow with vertical stroke	
+s	⇺	Leftwards arrow with double vertical stroke	
+s	⇻	Rightwards arrow with double vertical stroke	
+s	⇼	Left right arrow with double vertical stroke	
+s	⇽	Leftwards open-headed arrow	
+s	⇾	Rightwards open-headed arrow	
+s	⇿	Left right open-headed arrow	
+s	⟵	Long leftwards arrow	
+s	⟶	Long rightwards arrow	
+s	⟷	Long left right arrow	
+s	⟸	Long leftwards double arrow	
+s	⟹	Long rightwards double arrow	
+s	⟺	Long left right double arrow	
+s	⟻	Long leftwards arrow from bar	
+s	⟼	Long rightwards arrow from bar	
+s	⟽	Long leftwards double arrow from bar	
+s	⟾	Long rightwards double arrow from bar	
+s	⟿	Long rightwards squiggle arrow	
+s	∀	For all	all
+s	∁	Complement	
+s	∂	Partial differential	derivative
+s	∃	There exists	exists
+s	∄	There does not exist	
+s	∅	Empty set	null
+s	∆	Increment	delta
+s	∇	Nabla	
+s	∈	Element of	in
+s	∉	Not an element of	not in
+s	∊	Small element of	
+s	∋	Contains as member	
+s	∌	Does not contain as member	
+s	∍	Small contains as member	
+s	∎	End of proof	
+s	∏	N-ary product	pi
+s	∐	N-ary coproduct	
+s	∑	N-ary summation	sum sigma
+s	−	Minus sign	
+s	∓	Minus-or-plus sign	
+s	∔	Dot plus	
+s	∕	Division slash	
+s	∖	Set minus	
+s	∗	Asterisk operator	
+s	∘	Ring operator	
+s	∙	Bullet operator	
+s	√	Square root	sqrt
+s	∛	Cube root	
+s	∜	Fourth root	
+s	∝	Proportional to	
+s	∞	Infinity	forever
+s	∟	Right angle	
+s	∠	Angle	
+s	∡	Measured angle	
+s	∢	Spherical angle	
+s	∣	Divides	
+s	∤	Does not divide	
+s	∥	Parallel to	
+s	∦	Not parallel to	
+s	∧	Logical and	
+s	∨	Logical or	
+s	∩	Intersection	
+s	∪	Union	
+s	∫	Integral	
+s	∬	Double integral	
+s	∭	Triple integral	
+s	∮	Contour integral	
+s	∯	Surface integral	
+s	∰	Volume integral	
+s	∱	Clockwise integral	
+s	∲	Clockwise contour integral	
+s	∳	Anticlockwise contour integral	
+s	∴	Therefore	
+s	∵	Because	
+s	∶	Ratio	
+s	∷	Proportion	
+s	∸	Dot minus	
+s	∹	Excess	
+s	∺	Geometric proportion	
+s	∻	Homothetic	
+s	∼	Tilde operator	
+s	∽	Reversed tilde	
+s	∾	Inverted lazy s	
+s	∿	Sine wave	
+s	≀	Wreath product	
+s	≁	Not tilde	
+s	≂	Minus tilde	
+s	≃	Asymptotically equal to	
+s	≄	Not asymptotically equal to	
+s	≅	Approximately equal to	
+s	≆	Approximately but not actually equal to	
+s	≇	Neither approximately nor actually equal to	
+s	≈	Almost equal to	approximately about
+s	≉	Not almost equal to	
+s	≊	Almost equal or equal to	
+s	≋	Triple tilde	
+s	≌	All equal to	
+s	≍	Equivalent to	
+s	≎	Geometrically equivalent to	
+s	≏	Difference between	
+s	≐	Approaches the limit	
+s	≑	Geometrically equal to	
+s	≒	Approximately equal to or the image of	
+s	≓	Image of or approximately equal to	
+s	≔	Colon equals	
+s	≕	Equals colon	
+s	≖	Ring in equal to	
+s	≗	Ring equal to	
+s	≘	Corresponds to	
+s	≙	Estimates	
+s	≚	Equiangular to	
+s	≛	Star equals	
+s	≜	Delta equal to	
+s	≝	Equal to by definition	
+s	≞	Measured by	
+s	≟	Questioned equal to	
+s	≠	Not equal to	does not equal unequal
+s	≡	Identical to	
+s	≢	Not identical to	
+s	≣	Strictly equivalent to	
+s	≤	Less-than or equal to	at most
+s	≥	Greater-than or equal to	at least
+s	≦	Less-than over equal to	
+s	≧	Greater-than over equal to	
+s	≨	Less-than but not equal to	
+s	≩	Greater-than but not equal to	
+s	≪	Much less-than	
+s	≫	Much greater-than	
+s	≬	Between	
+s	≭	Not equivalent to	
+s	≮	Not less-than	
+s	≯	Not greater-than	
+s	≰	Neither less-than nor equal to	
+s	≱	Neither greater-than nor equal to	
+s	≲	Less-than or equivalent to	
+s	≳	Greater-than or equivalent to	
+s	≴	Neither less-than nor equivalent to	
+s	≵	Neither greater-than nor equivalent to	
+s	≶	Less-than or greater-than	
+s	≷	Greater-than or less-than	
+s	≸	Neither less-than nor greater-than	
+s	≹	Neither greater-than nor less-than	
+s	≺	Precedes	
+s	≻	Succeeds	
+s	≼	Precedes or equal to	
+s	≽	Succeeds or equal to	
+s	≾	Precedes or equivalent to	
+s	≿	Succeeds or equivalent to	
+s	⊀	Does not precede	
+s	⊁	Does not succeed	
+s	⊂	Subset of	
+s	⊃	Superset of	
+s	⊄	Not a subset of	
+s	⊅	Not a superset of	
+s	⊆	Subset of or equal to	
+s	⊇	Superset of or equal to	
+s	⊈	Neither a subset of nor equal to	
+s	⊉	Neither a superset of nor equal to	
+s	⊊	Subset of with not equal to	
+s	⊋	Superset of with not equal to	
+s	⊌	Multiset	
+s	⊍	Multiset multiplication	
+s	⊎	Multiset union	
+s	⊏	Square image of	
+s	⊐	Square original of	
+s	⊑	Square image of or equal to	
+s	⊒	Square original of or equal to	
+s	⊓	Square cap	
+s	⊔	Square cup	
+s	⊕	Circled plus	
+s	⊖	Circled minus	
+s	⊗	Circled times	
+s	⊘	Circled division slash	
+s	⊙	Circled dot operator	
+s	⊚	Circled ring operator	
+s	⊛	Circled asterisk operator	
+s	⊜	Circled equals	
+s	⊝	Circled dash	
+s	⊞	Squared plus	
+s	⊟	Squared minus	
+s	⊠	Squared times	
+s	⊡	Squared dot operator	
+s	⊢	Right tack	
+s	⊣	Left tack	
+s	⊤	Down tack	
+s	⊥	Up tack	
+s	⊦	Assertion	
+s	⊧	Models	
+s	⊨	True	
+s	⊩	Forces	
+s	⊪	Triple vertical bar right turnstile	
+s	⊫	Double vertical bar double right turnstile	
+s	⊬	Does not prove	
+s	⊭	Not true	
+s	⊮	Does not force	
+s	⊯	Negated double vertical bar double right turnstile	
+s	⊰	Precedes under relation	
+s	⊱	Succeeds under relation	
+s	⊲	Normal subgroup of	
+s	⊳	Contains as normal subgroup	
+s	⊴	Normal subgroup of or equal to	
+s	⊵	Contains as normal subgroup or equal to	
+s	⊶	Original of	
+s	⊷	Image of	
+s	⊸	Multimap	
+s	⊹	Hermitian conjugate matrix	
+s	⊺	Intercalate	
+s	⊻	Xor	
+s	⊼	Nand	
+s	⊽	Nor	
+s	⊾	Right angle with arc	
+s	⊿	Right triangle	
+s	⋀	N-ary logical and	
+s	⋁	N-ary logical or	
+s	⋂	N-ary intersection	
+s	⋃	N-ary union	
+s	⋄	Diamond operator	
+s	⋅	Dot operator	
+s	⋆	Star operator	
+s	⋇	Division times	
+s	⋈	Bowtie	
+s	⋉	Left normal factor semidirect product	
+s	⋊	Right normal factor semidirect product	
+s	⋋	Left semidirect product	
+s	⋌	Right semidirect product	
+s	⋍	Reversed tilde equals	
+s	⋎	Curly logical or	
+s	⋏	Curly logical and	
+s	⋐	Double subset	
+s	⋑	Double superset	
+s	⋒	Double intersection	
+s	⋓	Double union	
+s	⋔	Pitchfork	
+s	⋕	Equal and parallel to	
+s	⋖	Less-than with dot	
+s	⋗	Greater-than with dot	
+s	⋘	Very much less-than	
+s	⋙	Very much greater-than	
+s	⋚	Less-than equal to or greater-than	
+s	⋛	Greater-than equal to or less-than	
+s	⋜	Equal to or less-than	
+s	⋝	Equal to or greater-than	
+s	⋞	Equal to or precedes	
+s	⋟	Equal to or succeeds	
+s	⋠	Does not precede or equal	
+s	⋡	Does not succeed or equal	
+s	⋢	Not square image of or equal to	
+s	⋣	Not square original of or equal to	
+s	⋤	Square image of or not equal to	
+s	⋥	Square original of or not equal to	
+s	⋦	Less-than but not equivalent to	
+s	⋧	Greater-than but not equivalent to	
+s	⋨	Precedes but not equivalent to	
+s	⋩	Succeeds but not equivalent to	
+s	⋪	Not normal subgroup of	
+s	⋫	Does not contain as normal subgroup	
+s	⋬	Not normal subgroup of or equal to	
+s	⋭	Does not contain as normal subgroup or equal	
+s	⋮	Vertical ellipsis	
+s	⋯	Midline horizontal ellipsis	
+s	⋰	Up right diagonal ellipsis	
+s	⋱	Down right diagonal ellipsis	
+s	⋲	Element of with long horizontal stroke	
+s	⋳	Element of with vertical bar at end of horizontal stroke	
+s	⋴	Small element of with vertical bar at end of horizontal stroke	
+s	⋵	Element of with dot above	
+s	⋶	Element of with overbar	
+s	⋷	Small element of with overbar	
+s	⋸	Element of with underbar	
+s	⋹	Element of with two horizontal strokes	
+s	⋺	Contains with long horizontal stroke	
+s	⋻	Contains with vertical bar at end of horizontal stroke	
+s	⋼	Small contains with vertical bar at end of horizontal stroke	
+s	⋽	Contains with overbar	
+s	⋾	Small contains with overbar	
+s	⋿	Z notation bag membership	
+s	₠	Euro-currency sign	
+s	₡	Colon sign	
+s	₢	Cruzeiro sign	
+s	₣	French franc sign	
+s	₤	Lira sign	
+s	₥	Mill sign	
+s	₦	Naira sign	
+s	₧	Peseta sign	
+s	₨	Rupee sign	
+s	₩	Won sign	krw
+s	₪	New sheqel sign	
+s	₫	Dong sign	
+s	€	Euro sign	eur
+s	₭	Kip sign	
+s	₮	Tugrik sign	
+s	₯	Drachma sign	
+s	₰	German penny sign	
+s	₱	Peso sign	
+s	₲	Guarani sign	
+s	₳	Austral sign	
+s	₴	Hryvnia sign	
+s	₵	Cedi sign	
+s	₶	Livre tournois sign	
+s	₷	Spesmilo sign	
+s	₸	Tenge sign	
+s	₹	Indian rupee sign	inr
+s	₺	Turkish lira sign	
+s	₻	Nordic mark sign	
+s	₼	Manat sign	
+s	₽	Ruble sign	rub
+s	₾	Lari sign	
+s	₿	Bitcoin sign	btc
+s	■	Black square	
+s	□	White square	
+s	▢	White square with rounded corners	
+s	▣	White square containing black small square	
+s	▤	Square with horizontal fill	
+s	▥	Square with vertical fill	
+s	▦	Square with orthogonal crosshatch fill	
+s	▧	Square with upper left to lower right fill	
+s	▨	Square with upper right to lower left fill	
+s	▩	Square with diagonal crosshatch fill	
+s	▪	Black small square	
+s	▫	White small square	
+s	▬	Black rectangle	
+s	▭	White rectangle	
+s	▮	Black vertical rectangle	
+s	▯	White vertical rectangle	
+s	▰	Black parallelogram	
+s	▱	White parallelogram	
+s	▲	Black up-pointing triangle	
+s	△	White up-pointing triangle	
+s	▴	Black up-pointing small triangle	
+s	▵	White up-pointing small triangle	
+s	▶	Black right-pointing triangle	
+s	▷	White right-pointing triangle	
+s	▸	Black right-pointing small triangle	
+s	▹	White right-pointing small triangle	
+s	►	Black right-pointing pointer	
+s	▻	White right-pointing pointer	
+s	▼	Black down-pointing triangle	
+s	▽	White down-pointing triangle	
+s	▾	Black down-pointing small triangle	
+s	▿	White down-pointing small triangle	
+s	◀	Black left-pointing triangle	
+s	◁	White left-pointing triangle	
+s	◂	Black left-pointing small triangle	
+s	◃	White left-pointing small triangle	
+s	◄	Black left-pointing pointer	
+s	◅	White left-pointing pointer	
+s	◆	Black diamond	
+s	◇	White diamond	
+s	◈	White diamond containing black small diamond	
+s	◉	Fisheye	
+s	◊	Lozenge	
+s	○	White circle	
+s	◌	Dotted circle	
+s	◍	Circle with vertical fill	
+s	◎	Bullseye	
+s	●	Black circle	
+s	◐	Circle with left half black	
+s	◑	Circle with right half black	
+s	◒	Circle with lower half black	
+s	◓	Circle with upper half black	
+s	◔	Circle with upper right quadrant black	
+s	◕	Circle with all but upper left quadrant black	
+s	◖	Left half black circle	
+s	◗	Right half black circle	
+s	◘	Inverse bullet	
+s	◙	Inverse white circle	
+s	◚	Upper half inverse white circle	
+s	◛	Lower half inverse white circle	
+s	◜	Upper left quadrant circular arc	
+s	◝	Upper right quadrant circular arc	
+s	◞	Lower right quadrant circular arc	
+s	◟	Lower left quadrant circular arc	
+s	◠	Upper half circle	
+s	◡	Lower half circle	
+s	◢	Black lower right triangle	
+s	◣	Black lower left triangle	
+s	◤	Black upper left triangle	
+s	◥	Black upper right triangle	
+s	◦	White bullet	
+s	◧	Square with left half black	
+s	◨	Square with right half black	
+s	◩	Square with upper left diagonal half black	
+s	◪	Square with lower right diagonal half black	
+s	◫	White square with vertical bisecting line	
+s	◬	White up-pointing triangle with dot	
+s	◭	Up-pointing triangle with left half black	
+s	◮	Up-pointing triangle with right half black	
+s	◯	Large circle	
+s	◰	White square with upper left quadrant	
+s	◱	White square with lower left quadrant	
+s	◲	White square with lower right quadrant	
+s	◳	White square with upper right quadrant	
+s	◴	White circle with upper left quadrant	
+s	◵	White circle with lower left quadrant	
+s	◶	White circle with lower right quadrant	
+s	◷	White circle with upper right quadrant	
+s	◸	Upper left triangle	
+s	◹	Upper right triangle	
+s	◺	Lower left triangle	
+s	◻	White medium square	
+s	◼	Black medium square	
+s	◿	Lower right triangle	
+s	⁰	Superscript zero	
+s	ⁱ	Superscript latin small letter i	
+s	⁴	Superscript four	
+s	⁵	Superscript five	
+s	⁶	Superscript six	
+s	⁷	Superscript seven	
+s	⁸	Superscript eight	
+s	⁹	Superscript nine	
+s	⁺	Superscript plus sign	
+s	⁻	Superscript minus	
+s	⁼	Superscript equals sign	
+s	⁽	Superscript left parenthesis	
+s	⁾	Superscript right parenthesis	
+s	ⁿ	Superscript latin small letter n	
+s	₀	Subscript zero	
+s	₁	Subscript one	
+s	₂	Subscript two	
+s	₃	Subscript three	
+s	₄	Subscript four	
+s	₅	Subscript five	
+s	₆	Subscript six	
+s	₇	Subscript seven	
+s	₈	Subscript eight	
+s	₉	Subscript nine	
+s	₊	Subscript plus sign	
+s	₋	Subscript minus	
+s	₌	Subscript equals sign	
+s	₍	Subscript left parenthesis	
+s	₎	Subscript right parenthesis	
+s	ₐ	Latin subscript small letter a	
+s	ₑ	Latin subscript small letter e	
+s	ₒ	Latin subscript small letter o	
+s	ₓ	Latin subscript small letter x	
+s	ₔ	Latin subscript small letter schwa	
+s	ₕ	Latin subscript small letter h	
+s	ₖ	Latin subscript small letter k	
+s	ₗ	Latin subscript small letter l	
+s	ₘ	Latin subscript small letter m	
+s	ₙ	Latin subscript small letter n	
+s	ₚ	Latin subscript small letter p	
+s	ₛ	Latin subscript small letter s	
+s	ₜ	Latin subscript small letter t	
+s	⅐	Vulgar fraction one seventh	
+s	⅑	Vulgar fraction one ninth	
+s	⅒	Vulgar fraction one tenth	
+s	⅓	Vulgar fraction one third	
+s	⅔	Vulgar fraction two thirds	
+s	⅕	Vulgar fraction one fifth	
+s	⅖	Vulgar fraction two fifths	
+s	⅗	Vulgar fraction three fifths	
+s	⅘	Vulgar fraction four fifths	
+s	⅙	Vulgar fraction one sixth	
+s	⅚	Vulgar fraction five sixths	
+s	⅛	Vulgar fraction one eighth	
+s	⅜	Vulgar fraction three eighths	
+s	⅝	Vulgar fraction five eighths	
+s	⅞	Vulgar fraction seven eighths	
+s	Α	Greek capital letter alpha	
+s	Β	Greek capital letter beta	
+s	Γ	Greek capital letter gamma	
+s	Δ	Greek capital letter delta	
+s	Ε	Greek capital letter epsilon	
+s	Ζ	Greek capital letter zeta	
+s	Η	Greek capital letter eta	
+s	Θ	Greek capital letter theta	
+s	Ι	Greek capital letter iota	
+s	Κ	Greek capital letter kappa	
+s	Λ	Greek capital letter lamda	
+s	Μ	Greek capital letter mu	
+s	Ν	Greek capital letter nu	
+s	Ξ	Greek capital letter xi	
+s	Ο	Greek capital letter omicron	
+s	Π	Greek capital letter pi	
+s	Ρ	Greek capital letter rho	
+s	Σ	Greek capital letter sigma	
+s	Τ	Greek capital letter tau	
+s	Υ	Greek capital letter upsilon	
+s	Φ	Greek capital letter phi	
+s	Χ	Greek capital letter chi	
+s	Ψ	Greek capital letter psi	
+s	Ϊ	Greek capital letter iota with dialytika	
+s	Ϋ	Greek capital letter upsilon with dialytika	
+s	ά	Greek small letter alpha with tonos	
+s	έ	Greek small letter epsilon with tonos	
+s	ή	Greek small letter eta with tonos	
+s	ί	Greek small letter iota with tonos	
+s	ΰ	Greek small letter upsilon with dialytika and tonos	
+s	α	Greek small letter alpha	
+s	β	Greek small letter beta	
+s	γ	Greek small letter gamma	
+s	δ	Greek small letter delta	
+s	ε	Greek small letter epsilon	
+s	ζ	Greek small letter zeta	
+s	η	Greek small letter eta	
+s	θ	Greek small letter theta	
+s	ι	Greek small letter iota	
+s	κ	Greek small letter kappa	
+s	λ	Greek small letter lamda	
+s	μ	Greek small letter mu	
+s	ν	Greek small letter nu	
+s	ξ	Greek small letter xi	
+s	ο	Greek small letter omicron	
+s	π	Greek small letter pi	
+s	ρ	Greek small letter rho	
+s	ς	Greek small letter final sigma	
+s	σ	Greek small letter sigma	
+s	τ	Greek small letter tau	
+s	υ	Greek small letter upsilon	
+s	φ	Greek small letter phi	
+s	χ	Greek small letter chi	
+s	ψ	Greek small letter psi	
+s	ω	Greek small letter omega	
+"""

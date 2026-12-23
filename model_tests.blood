@@ -151,7 +151,8 @@ test "no matches and not loaded yet are told apart" {
     s.set_apps([app("Alpha")])
     assert s.placeholder() == "Still looking through your apps and files…"
     s.set_files(bloodcast.index.tests.index_of(["plan.pdf"]))
-    assert s.placeholder() == "No matches"
+    assert s.placeholder() == ""
+    assert s.results[0].kind is .Web
     s.update(.Edit { text: "alpha" })
     assert s.placeholder() == ""
 }
@@ -245,9 +246,92 @@ test "files are found once the index arrives, and follow its changes while the p
     s.update(.Edit { text: "plan" })
     let files = bloodcast.index.tests.index_of(["plan.pdf"])
     s.set_files(files.clone())
-    assert [r.name.clone() for r in s.results] == ["plan.pdf"]
+    assert names_of(s) == ["plan.pdf", "Search Google for \"plan\""]
     let first = files.len()
     let _ = files.add(0, "plan.txt", .File, 0, 0)
     s.change_files(bloodcast.index.Change { gone: [1], added: files.tail(first) })
-    assert [r.name.clone() for r in s.results] == ["plan.txt"]
+    assert names_of(s) == ["plan.txt", "Search Google for \"plan\""]
+}
+
+/// An open panel that has finished looking through these apps, no files, and the emoji.
+priv fn ready(names: [str]) -> bloodcast.model.State {
+    let s = opened(names)
+    s.emoji = bloodcast.emoji.Table.standard()
+    s.set_files(bloodcast.index.Index.empty())
+    s
+}
+
+priv fn names_of(s: bloodcast.model.State) -> Vec<str> { [r.name.clone() for r in s.results] }
+
+test "the web search is always last, and first when nothing else matches" {
+    let s = ready(["Alpha", "Anvil"])
+    s.update(.Edit { text: "a" })
+    assert names_of(s) == ["Alpha", "Anvil", "Search Google for \"a\""]
+    assert s.selected == 0
+    s.update(.Edit { text: "a & b" })
+    assert names_of(s) == ["Search Google for \"a & b\""]
+    s.update(.Act { action: .Open })
+    assert s.requests[0].item.path == "https://www.google.com/search?q=a%20%26%20b"
+}
+
+test "nothing typed, or only the emoji prefix, offers no web search" {
+    let s = ready(["Alpha"])
+    s.update(.Edit { text: "  " })
+    assert s.results.is_empty()
+    s.update(.Edit { text: ":zzzz" })
+    assert s.results.is_empty()
+    assert s.placeholder() == "No matching emoji or symbols"
+}
+
+test "the web is not offered while apps or files are still loading, and Enter then does nothing" {
+    let s = opened(["Alpha"])
+    s.update(.Edit { text: "plan" })
+    s.update(.Act { action: .Open })
+    assert s.requests.is_empty() && s.phase is .Open
+    // Everything is loaded now, and there is no match after all. Enter was meant for a file.
+    s.set_files(bloodcast.index.Index.empty())
+    assert names_of(s) == ["Search Google for \"plan\""]
+    s.update(.Act { action: .Open })
+    assert s.requests.is_empty()
+    s.update(.Down)
+    s.update(.Act { action: .Open })
+    assert s.requests.len() == 1
+}
+
+test "a file that disappears does not leave the web search selected in its place" {
+    let s = ready(["Alpha"])
+    let files = bloodcast.index.tests.index_of(["plan.pdf"])
+    s.set_files(files.clone())
+    s.update(.Edit { text: "plan" })
+    s.change_files(bloodcast.index.Change { gone: [1], added: files.tail(files.len()) })
+    assert s.results.len() == 1
+    s.update(.Act { action: .Open })
+    assert s.requests.is_empty()
+    s.update(.Up)
+    assert s.selected == 0
+}
+
+test "a web search that was selected stays selected when a file appears" {
+    let s = ready(["Alpha"])
+    s.update(.Edit { text: "plan" })
+    s.set_files(bloodcast.index.tests.index_of(["plan.pdf"]))
+    assert names_of(s) == ["plan.pdf", "Search Google for \"plan\""]
+    assert s.selected == 1
+}
+
+test "emoji are copied with Enter, and Cmd+Enter does nothing for them or the web" {
+    let s = ready(["Alpha"])
+    s.update(.Edit { text: ":rocket" })
+    s.update(.Act { action: .Reveal })
+    assert s.requests.is_empty() && s.phase is .Open
+    s.update(.Act { action: .Open })
+    assert s.requests[0].item.path == "🚀"
+    assert s.requests[0].item.kind is .Emoji
+    assert s.phase is .Hidden
+    s.requests.clear()
+    s.update(.Toggle)
+    s.place(0.0, 0.0, 1000.0, 800.0)
+    s.update(.Edit { text: "zzzz" })
+    s.update(.Act { action: .Reveal })
+    assert s.requests.is_empty() && s.phase is .Open
 }

@@ -4,6 +4,7 @@ namespace bloodcast.view
 pub const TOGGLE_HOTKEY: u32 = 1
 
 const ICON: f32 = 32.0
+const GLYPH: ui.Font = ui.Font { scale: 1.8461539, size_pt: 24.0 }
 const NAME: ui.Font = ui.Font { scale: 1.1538461, size_pt: 15.0 }
 const SMALL: ui.Font = ui.Font { scale: 0.9230769, size_pt: 12.0 }
 /// Room for a row's text: the panel less its margins (36), the icon (32) and the gaps (at least 30), rounded
@@ -57,7 +58,7 @@ pub fn draw(s: bloodcast.model.State, mut v: ui.View<bloodcast.model.Msg>) {
     let quiet = v.style(ui.Style { font: NAME, color: .Some(p.quiet) })
     v.col("panel", ui.Box.fill()) { mut v =>
         v.row("search", search) { mut v =>
-            v.field("query", "Search apps and files", s.query, ui.FieldSpec { h: .Fixed { pt: 34.0 }, style: field }) { move text => .Edit { text } }
+            v.field("query", "Search apps, files, emoji and the web", s.query, ui.FieldSpec { h: .Fixed { pt: 34.0 }, style: field }) { move text => .Edit { text } }
         }
         if !s.notice.is_empty() { message(mut v, "notice", s.notice, warning) }
         if !s.placeholder().is_empty() { message(mut v, "placeholder", s.placeholder(), quiet) }
@@ -110,16 +111,32 @@ fn row(mut v: ui.View<bloodcast.model.Msg>, index: u64, item: bloodcast.model.It
     let detail = v.style(ui.Style { font: SMALL, color: .Some(p.quiet) })
     let detail_text = fit_location(mut v, item.detail, SMALL, MAX_DETAIL_W)
     let name_text = fit(mut v, item.name, NAME, TEXT_W - v.measure_text(detail_text, SMALL))
-    let icon = ui.IconSpec { kind: .File, tint: .Native { alpha: 1.0 } }
     let b = ui.Box { h: .Fixed { pt: bloodcast.model.ROW_H }, align: .Center, gap: 10.0, pad: ui.Insets.xy(10.0, 0.0), style }
     v.row_ix(index, b) { mut v =>
-        v.icon("icon", item.path, ui.Size { w: ICON, h: ICON }, icon)
+        picture(mut v, item, p)
         v.text("name", name_text, name)
         v.space()
         v.text("detail", detail_text, detail)
     }
     if selected { v.describe(ui.SELECTED, "") }
     v.on_input { move e => respond(e, index) }
+}
+
+/// Symbols are text, which takes the colour of the names beside it. Drawn like emoji they would stay black.
+fn picture(mut v: ui.View<bloodcast.model.Msg>, item: bloodcast.model.Item, p: Palette) {
+    let size = ui.Size { w: ICON, h: ICON }
+    let native: ui.IconTint = .Native { alpha: 1.0 }
+    match item.kind {
+        .App | .Folder | .File => v.icon("icon", item.path, size, ui.IconSpec { kind: .File, tint: native })
+        .Emoji => v.icon("icon", item.path, size, ui.IconSpec { kind: .Emoji, tint: native })
+        .Web => v.icon("icon", "magnifyingglass", size, ui.IconSpec { kind: .Symbol, pt_size: 20.0, tint: .Color { color: p.text } })
+        .Symbol => {
+            let style = v.style(ui.Style { font: GLYPH, color: .Some(p.text) })
+            v.row("icon", ui.Box { w: .Fixed { pt: ICON }, h: .Fixed { pt: ICON }, align: .Center, justify: .Center }) { mut v =>
+                v.text("glyph", item.path, style)
+            }
+        }
+    }
 }
 
 /// A click acts when the button comes up on the same row, as buttons do.

@@ -52,15 +52,17 @@ The panel, the shortcut and background wake-ups were run in milestone 0, and app
 | Native glass background | `ui.Window.set_glass` |
 | Fuzzy matching with no allocation per candidate | `fuzzy.Matcher` |
 | Change events for the app folders | `watch` (FSEvents). Files use the shim instead, see below |
-| Opening web searches in the default browser | `ui.desktop.open_url` |
+| Copying text | `ui.Window.clipboard_write` |
 
-`ui.desktop.open_url` accepts only `http`, `https` and `mailto`. Apps, files and folders are opened by
-running `/usr/bin/open <path>` with the path as a single argument, never through a shell.
+Apps, files and folders are opened by running `/usr/bin/open <path>`, and web searches by `/usr/bin/open -u <address>`,
+with the path or address as a single argument, never through a shell. `ui.desktop.open_url` would do for the web, but
+`open` was already there and says why it failed.
 
 One small Objective-C shim, `shim_mac.m`, covers what Blood does not offer:
 
 - **Dock icon:** `ui` shows one briefly at every launch. The shim stops it from ever appearing.
 - **Panel animation:** macOS fades the panel out over about 280 ms. The shim turns that off.
+- **First key:** macOS prepares its text input on the first key press. The shim makes it do so at launch.
 - **Appearance:** Blood cannot say whether macOS is light or dark. The shim is asked at each opening.
 - **App names:** Finder's name can differ from the file name, for example "Find My" for `FindMy.app`.
 - **Listing folders:** one system call gives a few hundred names with their kinds and dates; Blood's own listing
@@ -84,11 +86,12 @@ One small Objective-C shim, `shim_mac.m`, covers what Blood does not offer:
 | `index.blood` | The file index in memory: compact arrays, lookups by path, applying changes |
 | `find.blood` | Finds the best 100 names in the index for a query |
 | `files.blood` | Exclusion rules; scans folders into the index; loads and saves it |
-| `emoji.blood` | Emoji and symbol table with keywords |
+| `emoji.blood` | Finding emoji and symbols |
+| `emoji_table.blood` | The emoji and symbols themselves, written by [`emoji/generate.py`](../emoji/README.md) |
 | `clipboard.blood` | Clipboard history: what to keep, limits, load and save |
 | `shim_mac.m`, `mac.blood` | The shim, and its Blood declarations |
 | `web.blood` | Search engine URL templates and query encoding |
-| `actions.blood` | Open, reveal, copy, search the web |
+| `actions.blood` | Open, reveal, search the web. Copying is in `main.blood`, because it needs the window |
 | `settings.blood` | Settings data; load and save |
 | `view.blood`, `settings_view.blood` | Drawing |
 
@@ -102,8 +105,26 @@ Search, ranking, usage history, clipboard rules and URL building do no I/O, so t
 - **Files and folders:** an in-memory index of about 120,000 entries on this Mac. It is saved to disk so
   search works immediately after launch, then checked against the disk in the background. File results
   start at two characters. [What is left out](#what-the-file-index-leaves-out) is listed below.
-- **Emoji and symbols:** a table built into the app from Unicode's published names and keywords.
-- **Web:** always the last row, `Search Google for "..."`. It becomes the first row when nothing matches.
+- **Emoji and symbols:** a table built into the app from Unicode's published names: 1,647 emoji and 758 symbols (arrows,
+  maths, currency, punctuation, Greek, keyboard symbols). [What it leaves out](../emoji/README.md#what-is-left-out):
+  skin tones, joined emoji such as families, and what this macOS cannot draw. Unicode's keywords are still to be added,
+  so 🎉 is found by `party popper` but not by `celebrate`.
+- **Web:** always the last row, `Search Google for "..."`. It becomes the first row when nothing matches. The engines are
+  data in `web.blood`: Google, DuckDuckGo and Kagi. Very long queries are cut to what a search engine accepts.
+
+#### When emoji appear
+
+- After `:`, only emoji and symbols are searched, by the beginnings of words. `:` alone lists the most used first.
+- An ordinary search shows at most three, and only when every word typed, of three letters or more in all, is a whole
+  word of theirs. One whose name is exactly what was typed comes after files that match exactly; others come after every
+  good match.
+
+#### When the web row appears
+
+- Not after `:`, and not until the apps and the file index have loaded. Until then it could be first only because the
+  right result is still missing.
+- It is only ever selected by typing or by moving to it. If a result disappears, or loading ends, while the panel is
+  open, nothing is selected rather than the web search.
 
 #### What the file index leaves out
 
@@ -166,9 +187,11 @@ that matches as well; once used, it is ranked like an app.
 
 How history counts:
 
-- **What counts as a pick:** opening an item, or revealing it in Finder with Cmd+Enter, since both mean it was
+- **What counts as a pick:** opening an item, copying an emoji or symbol, or revealing it in Finder with Cmd+Enter, since both mean it was
   the one you wanted. Only once macOS reports that it worked: a failed launch teaches nothing. A pick from the
   most-used list counts towards habit, and teaches no term.
+- **Emoji** picked after `:` teach a term that includes the `:`, so they do not change ordinary searches.
+- **Web searches** are not recorded at all. A row that is always last has nothing to learn, and queries can be private.
 - **Terms** ignore case and extra spaces. Each new pick with a term leaves its older picks at 80%, so a well-used
   term takes four picks in a row of something else to change, and one used once takes a single pick. Time alone
   never weakens a term.
@@ -176,8 +199,9 @@ How history counts:
 - **Limits:** 1,000 items, 2,000 terms, 8 items per term. The least recently used go first, and terms that
   were only led up to go before learned ones. Queries over 64 bytes teach no term.
 
-Kinds get a small starting bias: apps, then folders, files, emoji. Habit can overcome it. Typing `:`
-first limits results to emoji.
+Kinds get a small starting bias: apps, then folders and files, which habit can overcome. Emoji stay
+[behind good matches](#when-emoji-appear) however much they are used, unless the term was learned. Typing `:` first limits
+results to emoji.
 
 Rules the tests must hold:
 
@@ -194,14 +218,14 @@ Rules the tests must hold:
 | Cmd+Space | Show or hide |
 | Up / Down | Move the selection |
 | Enter, or a click | Open, copy or search |
-| Cmd+Enter | Reveal in Finder (files, folders, apps) |
+| Cmd+Enter | Reveal in Finder (files, folders, apps). Does nothing for emoji and the web |
 | Esc | Clear the text, then hide |
 | Cmd+Shift+V | Open clipboard history |
 | Cmd+Backspace | Delete the selected clipboard item |
 | Cmd+, | Settings |
 
 Clicking elsewhere hides the panel. The query is cleared each time it opens. If something cannot be
-opened, the panel comes back and says why.
+opened or copied, the panel comes back and says so.
 
 ### Data and privacy
 
@@ -225,12 +249,12 @@ as you could read it.
 Measured on this M2. The two opening times were [measured differently](PLATFORM.md#milestone-1-measurements),
 so do not compare them.
 
-| Measure | Target | Milestone 0, empty panel | Milestone 1, 101 apps | Milestone 2, full history | Milestone 3, 120,000 files |
-|---|---|---|---|---|---|
-| Shortcut to visible panel | under 50 ms | median 12 ms, worst 43 ms | median 8 ms, worst 46 ms | median 16 to 21 ms, first after launch 45 to 57 ms; [milestone 1 now measures the same](PLATFORM.md#milestone-2-measurements) | median 18 ms, first after launch 30 to 57 ms, [same as before](PLATFORM.md#milestone-3-measurements) |
-| Keystroke to ranked results, all sources | under 8 ms | not measured | median 0.3 ms, worst 8.7 ms | median 0.3 ms, worst 8.3 ms | median 0.4 ms for one letter, 1.5 ms for two, 1.0 ms for more; worst 2.7 ms, but 8 to 9.6 ms for the first key after launch |
-| CPU while hidden | about 0%, including the clipboard check | 0.03%, no clipboard check yet | 0.01%, no clipboard check yet | 0.01%, no clipboard check yet | 0.014%, no clipboard check yet |
-| Memory with the full index | under 150 MB | 26 MB before any index | 25 MB fresh, 37 MB after use, no file index yet | 27 MB fresh; 44 MB fresh and 56 MB after use with a full history; no file index yet | 50 to 78 MB, peak 87 MB |
+| Measure | Target | Milestone 0, empty panel | Milestone 1, 101 apps | Milestone 2, full history | Milestone 3, 120,000 files | Milestone 4, emoji and web |
+|---|---|---|---|---|---|---|
+| Shortcut to visible panel | under 50 ms | median 12 ms, worst 43 ms | median 8 ms, worst 46 ms | median 16 to 21 ms, first after launch 45 to 57 ms; [milestone 1 now measures the same](PLATFORM.md#milestone-2-measurements) | median 18 ms, first after launch 30 to 57 ms, [same as before](PLATFORM.md#milestone-3-measurements) | median 14 ms, first after launch 42 to 57 ms |
+| Keystroke to ranked results, all sources | under 8 ms | not measured | median 0.3 ms, worst 8.7 ms | median 0.3 ms, worst 8.3 ms | median 0.4 ms for one letter, 1.5 ms for two, 1.0 ms for more; worst 2.7 ms, but 8 to 9.6 ms for the first key after launch | [measured differently](PLATFORM.md#milestone-4-measurements): median 2 ms, first key 6 ms, up to 9.5 ms when new emoji are drawn |
+| CPU while hidden | about 0%, including the clipboard check | 0.03%, no clipboard check yet | 0.01%, no clipboard check yet | 0.01%, no clipboard check yet | 0.014%, no clipboard check yet | 0.010 to 0.014%, no clipboard check yet |
+| Memory with the full index | under 150 MB | 26 MB before any index | 25 MB fresh, 37 MB after use, no file index yet | 27 MB fresh; 44 MB fresh and 56 MB after use with a full history; no file index yet | 50 to 78 MB, peak 87 MB | 59 to 70 MB, peak 89 MB |
 
 ## Milestones
 
@@ -271,6 +295,10 @@ permission prompts [need a person](PLATFORM.md#still-to-check-by-hand).
 **4. Emoji, symbols and web search.**
 Done when emoji are found by keyword and copied, and web queries with spaces, `&` and non-English text
 open correctly.
+
+Status: built, except that **search by keyword waits** for Unicode's keyword files, which need a download. Until then
+emoji are found by their official names, and by a few words added by hand. The rest was
+[seen in the running app](PLATFORM.md#milestone-4-measurements).
 
 **5. Clipboard history.** Shim, recording, list, search, delete and clear, permission prompt.
 Done when copies from other apps appear, marked passwords do not, the limits hold, and idle CPU is still

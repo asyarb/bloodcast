@@ -1,5 +1,6 @@
 // The macOS calls Blood's packages do not offer. Keep this file small.
 #import <AppKit/AppKit.h>
+#import <Carbon/Carbon.h>
 #import <CoreServices/CoreServices.h>
 #include <sys/attr.h>
 #include <sys/resource.h>
@@ -32,6 +33,15 @@ void bloodcast_stop_window_animations(void) {
     @autoreleasepool {
         for (NSWindow *window in NSApp.windows) window.animationBehavior = NSWindowAnimationBehaviorNone;
     }
+}
+
+// macOS works out which languages the keyboard can type on the first key press, which takes about 7 ms. Asking here
+// makes it do so before anyone types.
+void bloodcast_prepare_typing(void) {
+    TISInputSourceRef keyboard = TISCopyCurrentKeyboardInputSource();
+    if (!keyboard) return;
+    TISGetInputSourceProperty(keyboard, kTISPropertyInputSourceLanguages);
+    CFRelease(keyboard);
 }
 
 int32_t bloodcast_is_dark(void) {
