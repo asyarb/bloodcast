@@ -29,7 +29,7 @@ A Mac with Apple silicon and macOS 15 or later. Bloodcast has only been tried on
 
 You can also [build the app yourself](CONTRIBUTING.md#build-the-app).
 
-Bloodcast then waits in the background, without an icon in the Dock or the menu bar.
+Bloodcast then waits in the background, with an icon in the menu bar and none in the Dock.
 
 If macOS asks whether Bloodcast may access your Desktop, Documents or Downloads, allow it to find files there. If you
 refuse, everything else still works.
@@ -44,8 +44,9 @@ Spotlight normally has this shortcut. Until you turn it off there, **Option+Spac
 
 ### Settings
 
-Type `settings` in Bloodcast, or press Cmd+, while it is showing. There you can choose other shortcuts, or turn on "Open
-at login" to have Bloodcast ready whenever you start your Mac. To quit, type `quit`.
+Click the menu bar icon and choose "Settings…", type `settings` in Bloodcast, or press Cmd+, while it is showing. There
+you can choose other shortcuts, or turn on "Open at login" to have Bloodcast ready whenever you start your Mac. To quit,
+use the menu bar icon or type `quit`.
 
 ## Use
 
