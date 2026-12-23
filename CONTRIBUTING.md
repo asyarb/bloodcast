@@ -66,6 +66,8 @@ For help with the language, run `blood guide`, or `blood guide list` for all top
 
 ## Find your way around
 
+The code is in `src/`. Blood ignores `.blood` files outside it, without a warning.
+
 | Where | What |
 |---|---|
 | `main.blood`, `model.blood`, `view.blood` | Startup and event loop, the app's state, and drawing |
@@ -81,7 +83,7 @@ For help with the language, run `blood guide`, or `blood guide list` for all top
 - [docs/PLATFORM.md](docs/PLATFORM.md): how macOS and Blood behave in practice, with measurements and traps. Read it
   before changing windows, shortcuts, the clipboard or the shim.
 - [assets/README.md](assets/README.md): the icon and how to rebuild it.
-- [emoji/README.md](emoji/README.md): where the emoji table comes from. `emoji_table.blood` is generated, so do not edit
+- [emoji/README.md](emoji/README.md): where the emoji table comes from. `src/emoji_table.blood` is generated, so do not edit
   it by hand.
 
 ## Propose a change

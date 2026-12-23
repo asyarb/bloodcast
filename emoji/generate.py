@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes emoji_table.blood: every emoji and symbol Bloodcast offers, with its name and search words.
+"""Writes src/emoji_table.blood: every emoji and symbol Bloodcast offers, with its name and search words.
 
     python3 emoji/generate.py FOLDER
 
@@ -231,7 +231,7 @@ def main():
     rows = [*lines("e", pictures), *lines("s", symbols(drawing, {text for text, *_ in pictures}, known))]
     assert len({row.split("\t")[1] for row in rows}) == len(rows), "a character is listed twice"
     text = "\n".join(rows)
-    (ROOT / "emoji_table.blood").write_text(
+    (ROOT / "src" / "emoji_table.blood").write_text(
         f"""/// Every emoji and symbol, made by `emoji/generate.py` from Emoji 18.0, CLDR 49.0.0 and Unicode
 /// {unicodedata.unidata_version}. Do not edit.
 ///

@@ -1,7 +1,7 @@
 # Emoji and symbols
 
-`generate.py` writes `emoji_table.blood`, the table built into the app: 1,914 emoji and 758 symbols, with their names and
-the words they are found by. It needs only the Python standard library.
+`generate.py` writes `src/emoji_table.blood`, the table built into the app: 1,914 emoji and 758 symbols, with their names
+and the words they are found by. It needs only the Python standard library.
 
 ## Sources
 
