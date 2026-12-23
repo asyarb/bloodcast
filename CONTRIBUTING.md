@@ -129,7 +129,8 @@ xcrun notarytool store-credentials PROFILE
    BLOODCAST_IDENTITY="Developer ID Application: Your Name (TEAMID)" BLOODCAST_NOTARY_PROFILE=PROFILE ./release.sh
    ```
 
-   This takes a few minutes, most of it waiting for Apple. If Apple refuses the app, its report is printed.
+   Most of the time is spent waiting for Apple: usually a few minutes, but it can be much longer, above all the first time.
+   Keep the Mac awake, because stopping the script means starting again. If Apple refuses the app, its report is printed.
 5. **Try `build/Bloodcast-<version>.zip`:** unpack it, and start the app.
 6. **Publish** the zip and its `.sha256` file as a GitHub release, with the tag `v<version>` on the commit that the script
    printed. Do not mark it as a pre-release, or the README's link will not find it.

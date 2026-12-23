@@ -59,10 +59,10 @@ trap 'rm -rf "$work"' EXIT
 app=$work/Bloodcast.app
 mv build/Bloodcast.app "$app"
 
-step "Sending it to Apple and waiting for the answer, usually a few minutes"
+step "Sending it to Apple and waiting for the answer. Usually minutes, but a first submission can take much longer"
 ditto -c -k --keepParent "$app" "$work/submit.zip"
 sent=0
-xcrun notarytool submit "$work/submit.zip" --keychain-profile "$profile" --wait --timeout 1h --output-format json \
+xcrun notarytool submit "$work/submit.zip" --keychain-profile "$profile" --wait --output-format json \
     >"$work/answer.json" || sent=$?
 id=$(plutil -extract id raw -o - "$work/answer.json" 2>/dev/null) || id=
 status=$(plutil -extract status raw -o - "$work/answer.json" 2>/dev/null) || status=
