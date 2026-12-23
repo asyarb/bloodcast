@@ -71,6 +71,18 @@ pub shareable extern service Disk {
     fn watch_wake() = "bloodcast_watch_wake"
 }
 
+pub const POWER_DONE: i32 = 0
+pub const POWER_NOT_ALLOWED: i32 = 1
+pub const POWER_FAILED: i32 = 2
+
+pub shareable extern service Power {
+    fn lock_screen() -> i32 = "bloodcast_lock_screen"
+    fn sleep() -> i32 = "bloodcast_sleep"
+    fn ask_to_log_out_may_wait_for_user() -> i32 = "bloodcast_ask_to_log_out_may_wait_for_user"
+    fn ask_to_restart_may_wait_for_user() -> i32 = "bloodcast_ask_to_restart_may_wait_for_user"
+    fn ask_to_shut_down_may_wait_for_user() -> i32 = "bloodcast_ask_to_shut_down_may_wait_for_user"
+}
+
 pub const CLIP_TRY_AGAIN_LATER: i64 = -1
 pub const CLIP_TEXT_NOT_HANDED_OVER: i64 = -2
 

@@ -30,8 +30,11 @@ pub fn run(
     let typed_quit_in_full = std.text.lower(wanted).starts_with("quit")
     for index in 0..apps.len() {
         if apps[index].kind is .Quit && !typed_quit_in_full { continue }
-        let found: Option<bloodcast.rank.Match> = if wanted.is_empty() { .Some(EVERYTHING_MATCHES_EQUALLY) } else { bloodcast.rank.match_name(mut m, wanted, apps[index].name) }
-        if found is .Some(f) { hits.push(Hit { score: bloodcast.rank.score(f, history.standing(term, apps[index].path, now), .App), from: .App { index } }) }
+        let is_command = apps[index].kind is .System { .. }
+        let enter_on_an_empty_field_would_end_the_session = is_command && wanted.is_empty()
+        if enter_on_an_empty_field_would_end_the_session { continue }
+        let found: Option<bloodcast.rank.Match> = if wanted.is_empty() { .Some(EVERYTHING_MATCHES_EQUALLY) } else if is_command { bloodcast.rank.match_command(mut m, wanted, apps[index].name) } else { bloodcast.rank.match_name(mut m, wanted, apps[index].name) }
+        if found is .Some(f) { hits.push(Hit { score: bloodcast.rank.score(f, history.standing(term, apps[index].path, now), apps[index].kind), from: .App { index } }) }
     }
     let q = bloodcast.find.Query.of_normalised(term)
     if wanted.is_empty() || !(q is .None) {

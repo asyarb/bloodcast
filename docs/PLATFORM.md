@@ -95,6 +95,14 @@ To run Bloodcast without touching your own data, clipboard or shortcuts:
 - Bloodcast compares the state twice a second, but whether macOS updates it in a running program is untested. If not, a
   restart is needed after changing it in System Settings.
 
+## System commands
+
+- **Restart, Shut Down and Log Out** are Apple events to `loginwindow`. macOS wants the user's consent for them: a hardened app that had not
+  asked got `errAEEventWouldRequireUserConsent`. That takes the `com.apple.security.automation.apple-events` entitlement and
+  `NSAppleEventsUsageDescription`, both set in `build-app.sh`. The question blocks the thread that asks, so a worker does.
+- **Lock Screen** has no public function. The shim looks up `SACLockScreenImmediate` in Apple's private `login.framework` as it runs, so
+  a macOS without it gives an error message instead of a crash. It is there in macOS 27.0.
+
 ## Signing
 
 `build-app.sh` signs ad hoc, so anyone can build without an Apple account. macOS then knows the app by its exact contents, so
@@ -123,7 +131,7 @@ ticket, and packs it. Tried on 22 December 2026, only on this Mac:
 Notes on every build:
 
 - **The hardened runtime is always on**, also when signing ad hoc, so that every build behaves like a released one. Nothing
-  broke and no entitlement is needed. Seen in the bundle with it: the first run with macOS's real shortcut list, the
+  broke. The only entitlement is the one for [system commands](#system-commands). Seen in the bundle with it: the first run with macOS's real shortcut list, the
   settings, the folder chooser, a private clipboard history, starting an app, and quitting.
 - **The bundle identifier is `com.asyarb.bloodcast`.** Keep it: macOS ties permissions and the login item to it, so a new one
   would reset both.
@@ -165,5 +173,8 @@ cover these.
      `open -a Bloodcast --args -EnablePasteboardPrivacyDeveloperPreview YES`, turn the history on and copy something.
      macOS should ask, and the panel should go on working while it does. Look for the name in System Settings > Privacy &
      Security > Paste from Other Apps, refuse it there, and see whether the list says so without a restart.
-13. **Second display.** Move the pointer to each display and press Option+Space: the panel should
+13. **System commands.** Save your work first. Choose Lock Screen, then Sleep. Choose Restart: macOS asks whether Bloodcast may
+   control "loginwindow", and then shows its own question. Cancel that one. Do the same with Shut Down and Log Out. Then refuse
+   Bloodcast in System Settings > Privacy & Security > Automation, and see whether Restart says so.
+14. **Second display.** Move the pointer to each display and press Option+Space: the panel should
    open on the display with the pointer.

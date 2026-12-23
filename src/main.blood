@@ -42,7 +42,7 @@ fn draw(w: Win, s: bloodcast.model.State, mut v: ui.View<bloodcast.model.Msg>) {
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.tasks.PoolTasks, ui.WindowHost, bloodcast.mac.Shim, bloodcast.mac.Names, bloodcast.mac.Disk, bloodcast.mac.Clipboard, bloodcast.recorder.General } {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.tasks.PoolTasks, ui.WindowHost, bloodcast.mac.Shim, bloodcast.mac.Names, bloodcast.mac.Disk, bloodcast.mac.Clipboard, bloodcast.mac.Power, bloodcast.recorder.General, bloodcast.system.Mac } {
         let home = std.sys.Env.var("HOME") ?? "/"
         let dir = bloodcast.history.data_dir(std.sys.Env.var("BLOODCAST_DATA"), home)
         if bloodcast.mac.Shim.is_only_copy_or_show_the_other(dir) != 1 {

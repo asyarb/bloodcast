@@ -27,11 +27,13 @@ pub fn score(found: Match, known: bloodcast.history.Standing, kind: bloodcast.mo
     let level = match kind {
         .App | .Clipboard | .Settings | .Quit => level(found.tier, true)
         .Emoji | .Symbol => if found.tier is .Exact { EMOJI_NAMED_EXACTLY } else { ANY_OTHER_EMOJI }
+        .System { .. } => if found.tier is .Prefix && known.habit == 0 { COMMAND_BEHIND_APPS_BUT_BEFORE_FILES } else { level(found.tier, found.tier is .Exact || known.habit > 0) }
         _ => level(found.tier, known.habit > 0)
     }
     Score { taught: known.picks, level, led: known.leads, habit: known.habit, closeness: found.closeness }
 }
 
+priv const COMMAND_BEHIND_APPS_BUT_BEFORE_FILES: u64 = 6
 priv const EMOJI_NAMED_EXACTLY: u64 = 5
 priv const ANY_OTHER_EMOJI: u64 = 2
 
@@ -48,6 +50,14 @@ pub fn match_name(mut m: fuzzy.Matcher, query: str, name: str) -> Option<Match> 
     if query.is_empty() { return .None }
     let .Some(closeness) = m.score_only(query, name) else { return .None }
     .Some(Match { tier: tier_of(query, name), closeness })
+}
+
+pub fn match_command(mut m: fuzzy.Matcher, query: str, name: str) -> Option<Match> {
+    let as_two_words = match_name(mut m, query, name)
+    let as_one_word = match_name(mut m, query.replace(" ", ""), name.replace(" ", ""))
+    let .Some(two) = as_two_words else { return as_one_word }
+    let .Some(one) = as_one_word else { return as_two_words }
+    .Some(if one.tier > two.tier { one } else { two })
 }
 
 priv fn tier_of(query: str, name: str) -> Tier {

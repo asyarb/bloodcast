@@ -5,7 +5,8 @@ things are the way they are, and how fast it has to be. For macOS and Blood, see
 
 ## Scope
 
-One search box for apps, folders, files, emoji and symbols, with web search as the fallback. It learns from what you pick,
+One search box for apps, folders, files, emoji and symbols, with web search as the fallback. It also locks, sleeps, restarts
+or shuts down the Mac, and logs out. It learns from what you pick,
 and can keep a history of copied text and links.
 
 **Left out on purpose:** AI features, service integrations, extensions, images or files in the clipboard history, window
@@ -24,6 +25,8 @@ management, a calculator, and searching inside files.
 - **Clipboard text stays out of the main results**, so that private text does not appear while you look for an app.
 - **The clipboard history is off until you turn it on**, because it is not encrypted, and apps that do not mark passwords
   as private get them recorded.
+- **System commands never show up before you type**, however often you use them, so that Enter in an empty field cannot put the
+  Mac to sleep. Restart, Shut Down and Log Out open macOS's own question instead of acting at once.
 - **Web searches are never remembered.** A row that is always last has nothing to learn, and queries can be private.
 - **Bloodcast never changes macOS's shortcuts.** It reads them, and uses Option+Space while Cmd+Space is taken. It cannot see
   what other apps claim.

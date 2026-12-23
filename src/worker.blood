@@ -34,7 +34,7 @@ pub fn run(
     hidden_at: std.sync.Atomic<u64>,
     home: str,
     store: std.sync.Mutex<Store>,
-) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.os.Libc, bloodcast.mac.Names } {
+) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.os.Libc, bloodcast.mac.Names, bloodcast.system.Control } {
     loop {
         let job = jobs.recv() catch { std.sync.ChannelClosed { .. } => return }
         let outcome: Option<Outcome> = match move job {
@@ -244,6 +244,7 @@ fn scan_apps(home: str) -> Outcome needs { std.sys.Fs, bloodcast.mac.Names } {
     items.push(bloodcast.model.clipboard_item())
     items.push(bloodcast.model.settings_item())
     items.push(bloodcast.model.quit_item())
+    for command in bloodcast.system.ALL { items.push(command.item()) }
     bloodcast.apps.sort(mut items)
     .Apps { items }
 }

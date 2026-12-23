@@ -1,0 +1,79 @@
+namespace bloodcast.system
+
+@derive(Copy, Eq, Show)
+pub enum Command {
+    LockScreen
+    LogOut
+    Restart
+    ShutDown
+    Sleep
+}
+
+@derive(Copy, Eq, Show)
+pub enum Answer {
+    Done
+    NotAllowed
+    Failed
+}
+
+pub const ALL: [Command; 5] = [.LockScreen, .LogOut, .Restart, .ShutDown, .Sleep]
+
+pub service Control { fn carry_out(command: Command) -> Answer }
+
+pub layer Mac: Control needs { bloodcast.mac.Power } {
+    fn carry_out(command: Command) -> Answer {
+        let answer = match command {
+            .LockScreen => bloodcast.mac.Power.lock_screen()
+            .LogOut => bloodcast.mac.Power.ask_to_log_out_may_wait_for_user()
+            .Restart => bloodcast.mac.Power.ask_to_restart_may_wait_for_user()
+            .ShutDown => bloodcast.mac.Power.ask_to_shut_down_may_wait_for_user()
+            .Sleep => bloodcast.mac.Power.sleep()
+        }
+        match answer {
+            bloodcast.mac.POWER_DONE => .Done
+            bloodcast.mac.POWER_NOT_ALLOWED => .NotAllowed
+            _ => .Failed
+        }
+    }
+}
+
+pub fn Command.name(c: Command) -> str {
+    match c {
+        .LockScreen => "Lock Screen"
+        .LogOut => "Log Out"
+        .Restart => "Restart"
+        .ShutDown => "Shut Down"
+        .Sleep => "Sleep"
+    }
+}
+
+priv fn Command.path(c: Command) -> str {
+    match c {
+        .LockScreen => "bloodcast:lock-screen"
+        .LogOut => "bloodcast:log-out"
+        .Restart => "bloodcast:restart"
+        .ShutDown => "bloodcast:shut-down"
+        .Sleep => "bloodcast:sleep"
+    }
+}
+
+pub fn Command.symbol(c: Command) -> str {
+    match c {
+        .LockScreen => "lock"
+        .LogOut => "rectangle.portrait.and.arrow.right"
+        .Restart => "arrow.clockwise"
+        .ShutDown => "power"
+        .Sleep => "moon"
+    }
+}
+
+pub fn Command.item(c: Command) -> bloodcast.model.Item { bloodcast.model.Item { kind: .System { command: c }, name: c.name(), path: c.path(), detail: "System" } }
+
+pub fn perform(c: Command) -> Option<str> needs { Control } {
+    let what = std.text.lower(c.name())
+    match Control.carry_out(c) {
+        .Done => .None
+        .NotAllowed => .Some("Could not $what. Allow Bloodcast in System Settings > Privacy & Security > Automation.")
+        .Failed => .Some("Could not $what.")
+    }
+}
