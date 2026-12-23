@@ -22,10 +22,12 @@ A Mac with Apple silicon and macOS 15 or later. Bloodcast has only been tried on
 
 ## Install
 
-There is no ready-made download yet. For now, [build the app yourself](CONTRIBUTING.md#build-the-app), then:
+1. Download the zip file from the [latest release](https://github.com/asyarb/bloodcast/releases/latest), and open it to
+   unpack `Bloodcast.app`.
+2. Move `Bloodcast.app` to your Applications folder.
+3. Open it there, and confirm if macOS asks. A window shows which shortcut opens Bloodcast.
 
-1. Move `Bloodcast.app` to your Applications folder.
-2. Open it there. A window shows which shortcut opens Bloodcast.
+You can also [build the app yourself](CONTRIBUTING.md#build-the-app).
 
 Bloodcast then waits in the background, without an icon in the Dock or the menu bar.
 
@@ -86,7 +88,8 @@ It keeps the last 500 items for up to 30 days. Pictures, files and texts over 10
 
 ## Update
 
-Bloodcast does not update itself. Quit it, build the new version, replace the app in your Applications folder, and open it.
+Bloodcast does not update itself. Quit it, download the [latest release](https://github.com/asyarb/bloodcast/releases/latest),
+replace the app in your Applications folder, and open it.
 Your settings and history are kept. macOS may ask for folder access again.
 
 ## Uninstall
@@ -103,5 +106,5 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) to build, test or change Bloodcast.
 
 ## Licence
 
-[MIT](LICENSE). Emoji names and keywords come from Unicode, under the Unicode License:
-[emoji list](emoji/UNICODE-LICENSE.txt), [keywords](emoji/CLDR-LICENSE.txt).
+[MIT](LICENSE). The app also contains work by others, such as Unicode's emoji names: see the
+[third-party notices](THIRD-PARTY-NOTICES.txt). Both files are inside the app too, in `Contents/Resources`.

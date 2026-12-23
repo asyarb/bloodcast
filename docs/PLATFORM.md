@@ -269,9 +269,11 @@ With a Developer ID certificate, macOS should know every build as the same app a
 BLOODCAST_IDENTITY="Developer ID Application: Your Name (TEAMID)" ./build-app.sh
 ```
 
-This also adds a secure timestamp from Apple, which notarization requires. It is untested, because this Mac has no identity
-yet; a name that does not exist makes the script fail and leaves the last app in place. Notarizing, packaging a download and
-publishing are not part of the script.
+This also adds a secure timestamp from Apple, which notarization requires. A name that does not exist makes the script fail
+and leaves the last app in place.
+
+`release.sh` does the rest for a [release](../CONTRIBUTING.md#make-a-release): it has the app notarized, attaches Apple's
+ticket, and packs it.
 
 - **The hardened runtime is always on**, also when signing ad hoc, so that every build behaves like a released one. Nothing
   broke and no entitlement is needed. Seen in the bundle with it: the first run with macOS's real shortcut list, the
