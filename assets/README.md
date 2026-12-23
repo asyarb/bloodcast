@@ -55,5 +55,5 @@ Hot red and crimson come from the Blood website. The mark is original and is not
 - `Assets.car`, compiled from `Bloodcast.icon` with Xcode's `actool`, for those modes. `actool` needs absolute paths, and also
   writes a small `Bloodcast.icns` of its own, which is not used.
 
-The menu bar glyph is not used: Bloodcast has no menu bar item. If it ever gets one, load `BloodcastTemplate` and mark the
-image as a template, so that macOS colours it.
+The menu bar glyph is drawn in code, by `menu_bar_glyph` in `shim_mac.m`, so that `./bloodcast` has it without a bundle.
+After changing `src/menubar.svg`, change it there too.

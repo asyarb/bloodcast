@@ -15,7 +15,7 @@ pub extern service Shim {
     /// `1` if no other copy uses the data folder `dir`. Otherwise asks that copy to show itself, and returns `0`.
     fn be_the_only_copy(dir: [u8]) -> i32 = "bloodcast_be_the_only_copy"
 
-    /// Writes a byte to `fd` whenever something happens that the main loop has to know; `shim_mac.m` lists them. Call once
+    /// Adds the menu bar icon. Writes a byte to `fd` whenever something happens that the main loop has to know; `shim_mac.m` lists them. Call once
     /// a window is open.
     fn report_to(fd: i32) = "bloodcast_report_to"
 

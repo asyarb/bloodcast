@@ -211,6 +211,7 @@ fn answer(reports: std.os.Fd, homes: [str], mut s: bloodcast.model.State) needs 
         match what {
             'q' => s.quitting = true
             'o' => bloodcast.setup.show(mut s)
+            'p' => if s.phase is .Hidden { s.update(.Toggle) }
             's' => bloodcast.setup.set_taken(mut s, taken())
             'k' => {
                 let record: [u8; 6] = [0; 6]

@@ -352,7 +352,7 @@ pub fn banner(s: bloodcast.model.State) -> Option<Banner> {
     if s.setup.first {
         return .Some(Banner {
             title: "$now opens Bloodcast"
-            lines: ["Press it in any app, and type to search. Bloodcast stays in the background,", "without an icon in the Dock. Type \"settings\" in it to come back here."]
+            lines: ["Press it in any app, and type to search. Bloodcast stays in the background.", "Its menu bar icon brings you back here."]
         })
     }
     .None
