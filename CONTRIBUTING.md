@@ -139,7 +139,8 @@ xcrun notarytool store-credentials PROFILE
 
    Most of the time is spent waiting for Apple: usually a few minutes, but it can be much longer, above all the first time.
    Keep the Mac awake, because stopping the script means starting again. If Apple refuses the app, its report is printed.
-5. **Try `build/Bloodcast-<version>.zip`:** unpack it, and start the app.
+5. **Try `build/Bloodcast-<version>.zip`:** unpack it, and start the app. Then open the settings of the Bloodcast in your
+   Applications folder once, or it may no longer [open at login](docs/PLATFORM.md#traps).
 6. **Publish** the zip, its `.sha256` file and `build/update.json` as a GitHub release, with the tag `v<version>` on the commit
    that the script printed. Attach all three while it is a draft: without `update.json`, no copy of Bloodcast hears of any
    new version. Do not mark it as a pre-release, or the README's link will not find it.

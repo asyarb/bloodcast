@@ -1,8 +1,8 @@
 # Plan: updating Bloodcast from within
 
 **Status: approved, with the suggested answer to each question. Steps 1 and 2 are built, and the first rehearsal of step 3 worked.** Written in
-December 2026 for version 0.1.0. Still open: whether permissions and **Open at login** survive an update, an account that is not an
-administrator, and the first real update from GitHub.
+December 2026 for version 0.1.0. Still open: a login right after an update, an account that is not an administrator, and
+the first real update from GitHub.
 
 ## Recommendation
 
@@ -257,11 +257,14 @@ only read or copied:
 - 0.1.1 replaced itself with 0.1.2 and restarted, first in a throwaway home folder and then in `/Applications`.
 - App Management keeps other programs from changing the signed app, but lets it replace itself when macOS started it. Started from a
   terminal, the app counts as the terminal, so it says that this account may not replace it.
+- macOS did not ask about folders again after that update.
+- The login entry stayed on and kept its path. Bloodcast started at login, but only after the switch had been turned off and on again,
+  because [a test copy had moved the entry](PLATFORM.md#traps).
 
-**Documented, not tried:** permissions kept across versions, and GitHub's address for the latest release with our own files.
+**Documented, not tried:** GitHub's address for the latest release with our own files.
 
-**Assumed:** that the login item survives the swap; that a translocated app is always on a read-only disk (Apple
-[offers no supported way to tell](https://developer.apple.com/forums/thread/724969)). Step 3 settles the first.
+**Assumed:** that the login entry also works right after an update, without that; that a translocated app is always on a read-only disk (Apple
+[offers no supported way to tell](https://developer.apple.com/forums/thread/724969)).
 
 **Tried on 23 December 2026**, with step 2:
 
