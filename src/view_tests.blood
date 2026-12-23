@@ -61,6 +61,20 @@ test "after the shortcut, typing searches and Esc clears, then hides" {
     assert p.s.phase is .Hidden
 }
 
+test "a panel opened without a key takes typing after KeepTyping" {
+    let s = bloodcast.model.State {}
+    let p = Panel { w: ui.Scene.open<bloodcast.model.Msg>(64, bloodcast.model.PANEL_W, 480.0), s }
+    p.draw()
+    p.s.update(.Toggle)
+    p.s.place(0.0, 0.0, 1000.0, 800.0)
+    p.draw()
+    p.type_text("n")
+    assert p.s.query == ""
+    p.key(.Tab)
+    p.type_text("o")
+    assert p.s.query == "o"
+}
+
 test "arrows move the selection and Enter opens it" {
     let p = opened(["Alpha", "Anvil", "Atlas"])
     p.type_text("a")

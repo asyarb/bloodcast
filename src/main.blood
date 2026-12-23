@@ -207,6 +207,7 @@ fn run_ui(
             bloodcast.mac.Shim.raise_settings()
         }
         if s.phase is .Opening {
+            focus_search_however_panel_was_opened(mut r, mut s)
             follow_appearance(mut r, mut s)
             s.now = bloodcast.worker.now()
             place(mut r, mut s)
@@ -216,6 +217,10 @@ fn run_ui(
     hand_over(jobs, chores, signs, mut r, mut s)
     run_errands(jobs, wishes, homes, mut r, mut s)
     EXIT_OK
+}
+
+fn focus_search_however_panel_was_opened(mut r: ui.app.Runner<Win, bloodcast.model.Msg>, mut s: bloodcast.model.State) needs { ui.WindowHost } {
+    let _ = r.send(mut s, .Panel, .KeepTyping, bloodcast.view.update)
 }
 
 fn find_apps_in_folders_created_since(jobs: std.sync.Channel<bloodcast.worker.Job>) { let _ = jobs.send(.ScanApps) }
