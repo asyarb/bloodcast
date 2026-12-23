@@ -1,8 +1,7 @@
 # Plan: updating Bloodcast from within
 
-**Status: approved, with the suggested answer to each question. Steps 1 and 2 are built, and the first rehearsal of step 3 worked.** Written in
-December 2026 for version 0.1.0. Still open: a login right after an update, an account that is not an administrator, and
-the first real update from GitHub.
+**Status: approved, with the suggested answer to each question. Steps 1 and 2 are built, the first rehearsal of step 3 worked, and so did the first real update.** Written in
+December 2026 for version 0.1.0. Still open: a login right after an update, and an account that is not an administrator.
 
 ## Recommendation
 
@@ -261,7 +260,8 @@ only read or copied:
 - The login entry stayed on and kept its path. Bloodcast started at login, but only after the switch had been turned off and on again,
   because [a test copy had moved the entry](PLATFORM.md#traps).
 
-**Documented, not tried:** GitHub's address for the latest release with our own files.
+**The first real update, on 23 December 2026:** the released 0.2.0 found 0.3.0 at GitHub's address for the latest release, replaced itself in
+`/Applications` and restarted. The new app's signature is intact. Nobody has logged out and in since, so that is still open.
 
 **Assumed:** that the login entry also works right after an update, without that; that a translocated app is always on a read-only disk (Apple
 [offers no supported way to tell](https://developer.apple.com/forums/thread/724969)).
