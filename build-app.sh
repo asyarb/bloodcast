@@ -14,7 +14,7 @@ blood=$(command -v blood || true)
 
 version=$(sed -n 's/^    version: "\([0-9.]*\)"$/\1/p' package.blood)
 [ -n "$version" ] || fail "found no version in package.blood"
-grep -q "VERSION: str = \"$version\"" settings_view.blood || fail "VERSION in settings_view.blood is not $version, as in package.blood"
+grep -q "VERSION: str = \"$version\"" src/settings_view.blood || fail "VERSION in src/settings_view.blood is not $version, as in package.blood"
 
 "$blood" build
 

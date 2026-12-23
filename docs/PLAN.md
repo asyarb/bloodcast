@@ -75,6 +75,8 @@ One small Objective-C shim, `shim_mac.m`, covers what Blood does not offer:
 
 ### Code layout
 
+The code is in `src/`; the scripts are in the project folder.
+
 | File | Job |
 |---|---|
 | `main.blood` | Startup, wiring services, event loop |

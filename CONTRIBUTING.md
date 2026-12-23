@@ -75,6 +75,8 @@ For help with the language, run `blood guide`, or `blood guide list` for all top
 
 ## Find your way around
 
+The code is in `src/`. Blood ignores `.blood` files outside it, without a warning.
+
 | Where | What |
 |---|---|
 | `main.blood`, `model.blood`, `view.blood` | Startup and event loop, the app's state, and drawing |
@@ -90,7 +92,7 @@ For help with the language, run `blood guide`, or `blood guide list` for all top
 - [docs/PLATFORM.md](docs/PLATFORM.md): how macOS and Blood behave in practice, with measurements and traps. Read it
   before changing windows, shortcuts, the clipboard or the shim.
 - [assets/README.md](assets/README.md): the icon and how to rebuild it.
-- [emoji/README.md](emoji/README.md): where the emoji table comes from. `emoji_table.blood` is generated, so do not edit
+- [emoji/README.md](emoji/README.md): where the emoji table comes from. `src/emoji_table.blood` is generated, so do not edit
   it by hand.
 
 ## Propose a change
@@ -118,8 +120,8 @@ keychain, and a login for Apple's notary service, saved once under a name you ch
 xcrun notarytool store-credentials PROFILE
 ```
 
-1. **Raise the version** in both `package.blood` (`version`) and `settings_view.blood` (`VERSION`). The build stops if they
-   differ. Use three numbers, such as `0.2.0`.
+1. **Raise the version** in both `package.blood` (`version`) and `src/settings_view.blood` (`VERSION`). The build stops if
+   they differ. Use three numbers, such as `0.2.0`.
 2. **If Blood or its packages changed,** compare Blood's `THIRD-PARTY-NOTICES.md` with
    [`THIRD-PARTY-NOTICES.txt`](THIRD-PARTY-NOTICES.txt), which must cover everything built into the app.
 3. **Merge to `main`**, then check out that commit with nothing uncommitted.
