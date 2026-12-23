@@ -41,17 +41,17 @@ test "letters that are missing or out of order do not match" {
 }
 
 test "taught picks outweigh the match, then come led picks, habit and closeness" {
-    let least = bloodcast.rank.Score { taught: 0, tier: .Fuzzy, led: 0, habit: 0, closeness: 0 }
+    let least = bloodcast.rank.Score { taught: 0, level: 0, led: 0, habit: 0, closeness: 0 }
     let by_strength = [
         bloodcast.rank.Score { taught: 1, ..least }
-        bloodcast.rank.Score { tier: .Exact, ..least }
+        bloodcast.rank.Score { level: 7, ..least }
         bloodcast.rank.Score { led: 1, ..least }
         bloodcast.rank.Score { habit: 1, ..least }
         bloodcast.rank.Score { closeness: 1, ..least }
         least
     ]
-    let weaker = bloodcast.rank.Score { taught: 0, tier: .Fuzzy, led: 9000, habit: 9000, closeness: 9000 }
-    assert by_strength[0] > bloodcast.rank.Score { tier: .Exact, ..weaker }
+    let weaker = bloodcast.rank.Score { taught: 0, level: 0, led: 9000, habit: 9000, closeness: 9000 }
+    assert by_strength[0] > bloodcast.rank.Score { level: 7, ..weaker }
     assert by_strength[1] > weaker
     assert by_strength[2] > bloodcast.rank.Score { led: 0, ..weaker }
     assert by_strength[3] > bloodcast.rank.Score { led: 0, habit: 0, ..weaker }

@@ -1,5 +1,10 @@
 // The macOS calls Blood's packages do not offer. Keep this file small.
 #import <AppKit/AppKit.h>
+#import <CoreServices/CoreServices.h>
+#include <sys/attr.h>
+#include <sys/resource.h>
+#include <sys/stat.h>
+#include <sys/vnode.h>
 
 // Blood's `ui` makes every program a regular app as it opens the first window, which shows a Dock
 // icon until the program can hide it again. This class refuses, so no icon ever appears.
@@ -48,5 +53,166 @@ uint64_t bloodcast_display_name(const uint8_t *path, uint64_t path_len, uint8_t 
         if (utf8.length > out_len) return 0;
         memcpy(out, utf8.bytes, utf8.length);
         return utf8.length;
+    }
+}
+
+// Lists a folder with one system call per few hundred items, which also gives their kinds and dates; Blood's own
+// listing needs a call for each. Writes one record per item into `out`, numbers in the machine's byte order:
+//   kind (1 byte: 0 file, 1 folder, 2 folder on another disk), hidden (1), changed (4, seconds since 1970),
+//   node (4), length of the name (2), and the name as composed UTF-8, which is how people type accents.
+// Returns the number of bytes, or a negative errno; -ERANGE means `out` is too small.
+int64_t bloodcast_list_folder(const uint8_t *path, uint64_t path_len, uint8_t *out, uint64_t out_len) {
+    static _Thread_local bool prepared;
+    if (!prepared) {
+        // Never download a folder that iCloud has moved off this Mac just to list it.
+        setiopolicy_np(IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, IOPOL_SCOPE_THREAD, IOPOL_MATERIALIZE_DATALESS_FILES_OFF);
+        prepared = true;
+    }
+    char name[PATH_MAX];
+    if (path_len >= sizeof name) return -ENAMETOOLONG;
+    memcpy(name, path, path_len);
+    name[path_len] = 0;
+    int fd = open(name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    if (fd < 0) return -errno;
+
+    struct attrlist wanted = {
+        .bitmapcount = ATTR_BIT_MAP_COUNT,
+        .commonattr = ATTR_CMN_RETURNED_ATTRS | ATTR_CMN_NAME | ATTR_CMN_OBJTYPE | ATTR_CMN_MODTIME | ATTR_CMN_FLAGS |
+                      ATTR_CMN_FILEID | ATTR_CMN_ERROR,
+        .dirattr = ATTR_DIR_MOUNTSTATUS,
+    };
+    _Alignas(8) char buffer[65536];
+    uint64_t used = 0;
+    int64_t result = 0;
+    for (;;) {
+        int count = getattrlistbulk(fd, &wanted, buffer, sizeof buffer, 0);
+        if (count < 0 && errno == EINTR) continue;
+        if (count <= 0) {
+            result = count < 0 ? -errno : (int64_t)used;
+            break;
+        }
+        const char *record = buffer;
+        for (int i = 0; i < count; i++) {
+            const char *at = record;
+            uint32_t length;
+            memcpy(&length, at, 4);
+            at += 4;
+            record += length;
+            attribute_set_t has;
+            memcpy(&has, at, sizeof has);
+            at += sizeof has;
+            uint32_t error = 0, type = 0, flags = 0, mount = 0;
+            struct timespec changed = {0};
+            uint64_t node = 0;
+            if (has.commonattr & ATTR_CMN_ERROR) { memcpy(&error, at, 4); at += 4; }
+            if (error || !(has.commonattr & ATTR_CMN_NAME)) continue;
+            attrreference_t ref;
+            memcpy(&ref, at, sizeof ref);
+            const char *text = at + ref.attr_dataoffset;
+            at += sizeof ref;
+            if (has.commonattr & ATTR_CMN_OBJTYPE) { memcpy(&type, at, 4); at += 4; }
+            if (has.commonattr & ATTR_CMN_MODTIME) { memcpy(&changed, at, sizeof changed); at += sizeof changed; }
+            if (has.commonattr & ATTR_CMN_FLAGS) { memcpy(&flags, at, 4); at += 4; }
+            if (has.commonattr & ATTR_CMN_FILEID) { memcpy(&node, at, 8); at += 8; }
+            if (has.dirattr & ATTR_DIR_MOUNTSTATUS) memcpy(&mount, at, 4);
+            if (type != VREG && type != VDIR && type != VLNK) continue;
+
+            size_t text_len = strlen(text);
+            NSData *composed = nil;
+            for (size_t c = 0; c < text_len; c++) {
+                if ((uint8_t)text[c] < 128) continue;
+                @autoreleasepool {
+                    composed = [@(text).precomposedStringWithCanonicalMapping dataUsingEncoding:NSUTF8StringEncoding];
+                }
+                break;
+            }
+            uint16_t name_len = composed ? (uint16_t)composed.length : (uint16_t)text_len;
+            if (used + 12 + name_len > out_len) {
+                close(fd);
+                return -ERANGE;
+            }
+            uint32_t when = changed.tv_sec > 0 && changed.tv_sec < UINT32_MAX ? (uint32_t)changed.tv_sec : 0;
+            uint32_t node_low = (uint32_t)node;
+            uint8_t *to = out + used;
+            to[0] = type != VDIR ? 0 : mount ? 2 : 1;
+            to[1] = (flags & UF_HIDDEN) != 0;
+            memcpy(to + 2, &when, 4);
+            memcpy(to + 6, &node_low, 4);
+            memcpy(to + 10, &name_len, 2);
+            memcpy(to + 12, composed ? composed.bytes : text, name_len);
+            used += 12 + name_len;
+        }
+    }
+    close(fd);
+    return result;
+}
+
+// Folders whose contents changed, for the one thread that waits for them. The value is whether everything below
+// the folder may have changed too. A set, so a folder that changes a thousand times is reported once.
+static NSMutableDictionary<NSString *, NSNumber *> *changedFolders;
+static NSCondition *folderChanged;
+static NSString *watchedRoot;
+// Past this many it is quicker to look at everything.
+static const NSUInteger MOST_CHANGED_FOLDERS = 5000;
+
+static void on_folder_events(ConstFSEventStreamRef stream, void *info, size_t count, void *paths,
+                             const FSEventStreamEventFlags flags[], const FSEventStreamEventId ids[]) {
+    (void)stream, (void)info, (void)ids;
+    @autoreleasepool {
+        [folderChanged lock];
+        for (size_t i = 0; i < count; i++) {
+            NSString *path = @(((char **)paths)[i]).precomposedStringWithCanonicalMapping;
+            while (path.length > 1 && [path hasSuffix:@"/"]) path = [path substringToIndex:path.length - 1];
+            if (![path hasPrefix:watchedRoot]) path = watchedRoot;
+            // Hidden folders are not indexed, and some change all the time.
+            else if ([[path substringFromIndex:watchedRoot.length] containsString:@"/."]) continue;
+            bool below = (flags[i] & kFSEventStreamEventFlagMustScanSubDirs) != 0;
+            changedFolders[path] = @(below || changedFolders[path].boolValue);
+        }
+        if (changedFolders.count > MOST_CHANGED_FOLDERS) {
+            [changedFolders removeAllObjects];
+            changedFolders[watchedRoot] = @YES;
+        }
+        if (changedFolders.count > 0) [folderChanged signal];
+        [folderChanged unlock];
+    }
+}
+
+// Starts collecting changes below `root`, a real path, except in its Library. Returns 1 on success. Call once.
+int32_t bloodcast_watch_start(const uint8_t *root, uint64_t root_len) {
+    @autoreleasepool {
+        watchedRoot = [[NSString alloc] initWithBytes:root length:root_len encoding:NSUTF8StringEncoding];
+        if (!watchedRoot) return 0;
+        changedFolders = [NSMutableDictionary new];
+        folderChanged = [NSCondition new];
+        // Half a second gathers most of what one command changes. Without file events, macOS reports folders.
+        FSEventStreamRef stream = FSEventStreamCreate(NULL, on_folder_events, NULL, (__bridge CFArrayRef)@[ watchedRoot ],
+                                                      kFSEventStreamEventIdSinceNow, 0.5, kFSEventStreamCreateFlagNone);
+        if (!stream) return 0;
+        FSEventStreamSetExclusionPaths(stream, (__bridge CFArrayRef)@[ [watchedRoot stringByAppendingString:@"/Library"] ]);
+        FSEventStreamSetDispatchQueue(stream, dispatch_queue_create("bloodcast.folders", DISPATCH_QUEUE_SERIAL));
+        return FSEventStreamStart(stream) ? 1 : 0;
+    }
+}
+
+// Sleeps until folders have changed, then writes them into `out`: whether to look below it too (1 byte), the length
+// of the path (2), and the path. Returns the number of bytes. What does not fit is kept for the next call.
+uint64_t bloodcast_watch_next(uint8_t *out, uint64_t out_len) {
+    @autoreleasepool {
+        uint64_t used = 0;
+        [folderChanged lock];
+        while (changedFolders.count == 0) [folderChanged wait];
+        for (NSString *path in changedFolders.allKeys) {
+            NSData *utf8 = [path dataUsingEncoding:NSUTF8StringEncoding];
+            uint16_t length = (uint16_t)utf8.length;
+            if (used + 3 + length > out_len) break;
+            out[used] = changedFolders[path].boolValue;
+            memcpy(out + used + 1, &length, 2);
+            memcpy(out + used + 3, utf8.bytes, length);
+            used += 3 + length;
+            [changedFolders removeObjectForKey:path];
+        }
+        [folderChanged unlock];
+        return used;
     }
 }

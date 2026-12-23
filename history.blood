@@ -241,15 +241,17 @@ priv fn set_aside(dir: str) needs { std.sys.Fs, std.sys.Stdio } {
     }
 }
 
-/// Replaces the saved history in one step: whatever happens, the file is either the old one or the new one.
-pub fn save(h: History, dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+pub fn save(h: History, dir: str) needs { std.sys.Fs } fails { std.sys.IoError } { replace_file(dir, FILE, encode(h))? }
+
+/// Replaces a data file in one step: whatever happens, it is either the old one or the new one. Only the user can
+/// read it.
+pub fn replace_file(dir: str, name: str, bytes: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
     if !std.sys.Fs.exists(dir)? {
         std.sys.Fs.make_dir_all(std.path.parent(dir) ?? "/")?
         std.sys.Fs.create_dir_mode(dir, DIR_MODE)?
     }
-    let text = encode(h)
-    let f = std.sys.AtomicFile.create(std.path.join(dir, FILE), FILE_MODE)?
-    f.write_all(text) catch {
+    let f = std.sys.AtomicFile.create(std.path.join(dir, name), FILE_MODE)?
+    f.write_all(bytes) catch {
         std.sys.IoError { kind, path } => {
             std.sys.AtomicFile.abort(move f)
             fail std.sys.IoError { kind, path }

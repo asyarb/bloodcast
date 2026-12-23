@@ -31,7 +31,7 @@ fn draw(_w: Win, s: bloodcast.model.State, mut v: ui.View<bloodcast.model.Msg>) 
 /// `1` if the wake-up pipe, signals or the shortcut are unavailable, `2` if the window is, `3` if the app could not be
 /// kept out of the Dock.
 pub fn main() -> u8 {
-    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.tasks.PoolTasks, ui.WindowHost, bloodcast.mac.Shim, bloodcast.mac.Names } {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.tasks.PoolTasks, ui.WindowHost, bloodcast.mac.Shim, bloodcast.mac.Names, bloodcast.mac.Disk } {
         if bloodcast.mac.Shim.start_as_accessory() != 1 { return 3 }
         let ends = std.sys.PipePair { read: -1, write: -1 }
         let _ = std.sys.ProcSys.pipe(mut ends) catch { std.os.Errno { .. } => return 1 }
@@ -40,12 +40,13 @@ pub fn main() -> u8 {
         let wake_out = std.os.from_raw(ends.write)
         let home = std.sys.Env.var("HOME") ?? "/"
         let dir = bloodcast.history.data_dir(std.sys.Env.var("BLOODCAST_DATA"), home)
-        let store = std.sync.Mutex.new(bloodcast.worker.Store { dir })
+        let store = std.sync.Mutex.new(bloodcast.worker.Store { dir: dir.clone() })
         let jobs = std.sync.Channel.new<bloodcast.worker.Job>(0)
         let results = std.sync.Channel.new<bloodcast.worker.Outcome>(0)
         let code: u8 = 0
         scope {
             let watcher = fork { bloodcast.worker.watch_apps(results, wake_out, home) }
+            let indexer = fork { bloodcast.worker.watch_files(results, wake_out, home, dir) }
             // Two, so that one slow launch does not hold up the next.
             let first = fork { bloodcast.worker.run(jobs, results, wake_out, home, store) }
             let second = fork { bloodcast.worker.run(jobs, results, wake_out, home, store) }
@@ -59,10 +60,11 @@ pub fn main() -> u8 {
             }
             std.tasks.Task.join_ok(move first)
             std.tasks.Task.join_ok(move second)
-            // The watcher sleeps until a folder changes, so waiting for it could take forever.
+            // The watchers sleep until a folder changes, so waiting for them could take forever.
             std.sys.Process.exit(code)
             std.tasks.Task.join_ok(move limit)
             std.tasks.Task.join_ok(move watcher)
+            std.tasks.Task.join_ok(move indexer)
         }
         std.sync.Channel.release(move jobs)
         std.sync.Channel.release(move results)
@@ -172,6 +174,8 @@ fn collect(results: std.sync.Channel<bloodcast.worker.Outcome>, mut s: bloodcast
         let outcome = results.try_recv()
         match move outcome {
             .Ok(.Apps { items }) => if s.apps != items || !s.loaded { s.set_apps(move items) }
+            .Ok(.Files { index }) => s.set_files(move index)
+            .Ok(.FilesChanged { change }) => s.change_files(change)
             .Ok(.History { history }) => s.set_history(move history)
             .Ok(.Picked { pick }) => s.learn(pick)
             .Ok(.Failed { message }) => s.report(message)

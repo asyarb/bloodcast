@@ -138,3 +138,19 @@ test "Enter opens the most-used app when nothing is typed, and Esc then hides at
     p.key(.Escape)
     assert p.s.phase is .Hidden
 }
+
+test "a long location keeps its last folders" {
+    let s = bloodcast.model.State {}
+    let p = Panel { w: ui.Scene.open<bloodcast.model.Msg>(64, 400.0, 100.0), s }
+    let shell = ui.FakeShell {}
+    let _ = p.w.step_with(p.s, mut shell, ui.OutlineText {}) { _s, mut v =>
+        let font = ui.Font { scale: 1.0, size_pt: 13.0 }
+        assert bloodcast.view.fit_location(mut v, "~/Documents", font, 240.0) == "~/Documents"
+        let long = "~/Documents/A folder with a very long name indeed/Another one with a long name/Season three/Raw"
+        let shown = bloodcast.view.fit_location(mut v, long, font, 240.0)
+        assert shown.starts_with("…/") && shown.ends_with("/Season three/Raw")
+        // One name wider than the space is cut inside.
+        let one = bloodcast.view.fit_location(mut v, "~/A single folder whose name alone is far too long to fit", font, 120.0)
+        assert one.starts_with("…") && one.ends_with("to fit")
+    }
+}

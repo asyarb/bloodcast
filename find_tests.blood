@@ -1,0 +1,71 @@
+/// Which files and folders come first.
+namespace bloodcast.find.tests
+
+priv const NOW: u64 = 1800000000
+
+priv fn found(query: str, ix: bloodcast.index.Index) -> Vec<str> {
+    let m = fuzzy.Matcher.new(.Insensitive)
+    let .Some(q) = bloodcast.find.Query.new(bloodcast.history.normalise(query)) else { return [] }
+    [ix.path(h.id.to_u64())[10..].clone() for h in bloodcast.find.best(mut m, q, ix, NOW)]
+}
+
+priv fn among(query: str, paths: [str]) -> Vec<str> { found(query, bloodcast.index.tests.index_of(paths)) }
+
+test "files need two characters" {
+    assert among("a", ["a", "ab"]).is_empty()
+    assert among("é", ["é.txt"]).is_empty()
+    assert among("ab", ["ab"]) == ["ab"]
+}
+
+test "results run from exact, through prefix and word start, to letters inside a word" {
+    assert among("port", ["report.txt", "air-port.txt", "portable.txt", "port.txt"]) == ["port.txt", "portable.txt", "air-port.txt", "report.txt"]
+}
+
+test "the extension does not stop a name from being exact, but a longer name does" {
+    assert among("main", ["main.test.ts", "main.ts"]) == ["main.ts", "main.test.ts"]
+    assert among("main.ts", ["main.tsx", "main.ts"]) == ["main.ts", "main.tsx"]
+}
+
+test "a space stands for any punctuation, or none" {
+    let names = ["my-report.pdf", "my_report.pdf", "myreport.pdf", "my report.pdf", "my.own.report.pdf"]
+    let hits = among("my report", names)
+    assert hits.len() == 5
+    assert hits[4] == "my.own.report.pdf"
+}
+
+test "case and accents outside ASCII are compared by letter" {
+    assert among("RÉSUMÉ", ["Résumé.pdf", "resume.pdf"]) == ["Résumé.pdf"]
+    assert among("日本", ["日本語.txt", "本日.txt"]) == ["日本語.txt"]
+}
+
+test "letters scattered through a long name are not a match, but nearly unbroken ones are" {
+    assert among("rprt", ["a rather plain unrelated thing.txt"]).is_empty()
+    assert among("reprt", ["report.txt"]) == ["report.txt"]
+    assert among("troper", ["report.txt"]).is_empty()
+}
+
+test "among equally good names: shallow before deep, lately changed before old, folders before files" {
+    assert among("notes", ["a/b/c/d/notes.txt", "notes.txt"]) == ["notes.txt", "a/b/c/d/notes.txt"]
+    assert among("notes", ["x/notes.txt", "y/notes/z.txt"])[0] == "y/notes"
+    let ix = bloodcast.index.tests.index_of([])
+    let _ = bloodcast.index.tests.add(mut ix, "x/notes.txt", 1000000000)
+    let _ = bloodcast.index.tests.add(mut ix, "y/notes.txt", 1799990000)
+    assert found("notes", ix) == ["y/notes.txt", "x/notes.txt"]
+}
+
+test "the best are kept when thousands match, in the same order whatever order they were added in" {
+    let names: Vec<str> = ["d${i % 7}/report ${i}.txt" for i in 0..3000]
+    names.push("report.txt")
+    let forwards = found("report", bloodcast.index.tests.index_of(names))
+    names.reverse()
+    let backwards = found("report", bloodcast.index.tests.index_of(names))
+    assert forwards.len() == bloodcast.find.LIMIT
+    assert forwards[0] == "report.txt"
+    assert forwards == backwards
+}
+
+test "what is gone is not found" {
+    let ix = bloodcast.index.tests.index_of(["a/report.txt", "report.txt"])
+    ix.remove([1])
+    assert found("report", ix) == ["report.txt"]
+}

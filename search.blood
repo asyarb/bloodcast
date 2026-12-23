@@ -4,46 +4,96 @@ namespace bloodcast.search
 /// More than anyone scrolls through.
 const MAX_RESULTS: u64 = 100
 
-@derive(Copy)
-priv struct Hit { score: bloodcast.rank.Score, index: u64 }
-
 /// How many most-used items to show: as many as fit without scrolling.
 pub const MAX_USED: u64 = 8
 
-/// The items to show for `query` at the time `now`, best first. Equal scores keep the order of `apps`, and
-/// only items in `apps` are ever returned. An empty query gives the most-used items.
+/// Where a result comes from: a place in the app list, or a number in the file index.
+@derive(Copy)
+priv enum Source { App { index: u64 }, File { id: u32 } }
+
+@derive(Copy)
+priv struct Hit { score: bloodcast.rank.Score, from: Source }
+
+/// The items to show for `query` at the time `now`, best first. Equal scores keep the order of `apps`, then go by
+/// path. Only items in `apps` and `files` are ever returned. An empty query gives the most-used items.
 pub fn run(
     mut m: fuzzy.Matcher,
     query: str,
     apps: [bloodcast.model.Item],
+    files: bloodcast.index.Index,
     history: bloodcast.history.History,
     now: u64,
 ) -> Vec<bloodcast.model.Item> {
     let wanted = query.trim()
-    if wanted.is_empty() { return most_used(apps, history, now) }
     let term = bloodcast.history.normalise(query)
+    let used = history.uses.keys_view()
     let hits: Vec<Hit> = []
     for index in 0..apps.len() {
-        if bloodcast.rank.match_name(mut m, wanted, apps[index].name) is .Some(found) {
-            let known = history.standing(term, apps[index].path, now)
-            hits.push(Hit { score: bloodcast.rank.score(found, known), index })
+        let found: Option<bloodcast.rank.Match> = if wanted.is_empty() { .Some(NOTHING_TYPED) } else { bloodcast.rank.match_name(mut m, wanted, apps[index].name) }
+        if found is .Some(f) { hits.push(Hit { score: bloodcast.rank.score(f, history.standing(term, apps[index].path, now), .App), from: .App { index } }) }
+    }
+    let q = bloodcast.find.Query.new(term)
+    if wanted.is_empty() || !(q is .None) {
+        // At most a thousand items have a history, so those are looked up in the index and not the other way round.
+        let seen: Set<u32> = Set.new()
+        let ids = files.resolve(used)
+        for i in 0..used.len() {
+            let .Some(id) = ids[i] else { continue }
+            let found: Option<bloodcast.rank.Match> = if q is .Some(typed) { bloodcast.find.match_one(mut m, typed, files, id, now) } else { .Some(NOTHING_TYPED) }
+            let .Some(f) = found else { continue }
+            let _ = seen.insert(id)
+            hits.push(Hit { score: bloodcast.rank.score(f, history.standing(term, used[i], now), kind_of(files, id)), from: .File { id } })
+        }
+        if q is .Some(typed) {
+            for h in bloodcast.find.best(mut m, typed, files, now) {
+                if seen.contains(h.id) { continue }
+                hits.push(Hit { score: bloodcast.rank.score(h.found, bloodcast.history.Standing {}, kind_of(files, h.id)), from: .File { id: h.id } })
+            }
         }
     }
+    if wanted.is_empty() { hits.retain { h => h.score.habit > 0 } }
     hits.sort_by { a, b =>
         let by_score = b.score.cmp(a.score)
-        if by_score is .Equal { a.index.cmp(b.index) } else { by_score }
+        if by_score is .Equal { by_source(a.from, b.from, files) } else { by_score }
     }
-    if hits.len() > MAX_RESULTS { hits.truncate(MAX_RESULTS) }
-    [apps[h.index].clone() for h in hits]
+    let limit = if wanted.is_empty() { MAX_USED } else { MAX_RESULTS }
+    let out: Vec<bloodcast.model.Item> = []
+    for h in hits {
+        if out.len() >= limit { break }
+        match h.from {
+            .App { index } => out.push(apps[index].clone())
+            .File { id } => {
+                let item = describe(files, id)
+                // An app in the home folder is in both places.
+                let listed = files.kind(id.to_u64()) is .Bundle && (apps.any { a => a.path == item.path })
+                if !listed { out.push(item) }
+            }
+        }
+    }
+    out
 }
 
-priv fn most_used(apps: [bloodcast.model.Item], history: bloodcast.history.History, now: u64) -> Vec<bloodcast.model.Item> {
-    let used: Vec<(u64, u64)> = []
-    for index in 0..apps.len() {
-        let habit = history.habit(apps[index].path, now)
-        if habit > 0 { used.push((habit, index)) }
+/// With nothing typed everything matches equally, and only habit decides.
+priv const NOTHING_TYPED: bloodcast.rank.Match = bloodcast.rank.Match { tier: .Exact, closeness: 0 }
+
+priv fn by_source(a: Source, b: Source, files: bloodcast.index.Index) -> Ordering {
+    match a {
+        .App { index: x } => if b is .App { index: y } { x.cmp(y) } else { .Less }
+        .File { id: x } => if b is .File { id: y } { std.text.cmp(files.path(x.to_u64()), files.path(y.to_u64())) } else { .Greater }
     }
-    used.sort_by { a, b => if a.0 == b.0 { a.1.cmp(b.1) } else { b.0.cmp(a.0) } }
-    if used.len() > MAX_USED { used.truncate(MAX_USED) }
-    [apps[u.1].clone() for u in used]
+}
+
+priv fn kind_of(files: bloodcast.index.Index, id: u32) -> bloodcast.model.ItemKind {
+    if files.kind(id.to_u64()) is .Folder | .Closed { .Folder } else { .File }
+}
+
+priv fn describe(files: bloodcast.index.Index, id: u32) -> bloodcast.model.Item {
+    let path = files.path(id.to_u64())
+    let folder = std.path.parent(path) ?? "/"
+    bloodcast.model.Item {
+        kind: kind_of(files, id)
+        name: std.text.from_utf8_lossy(files.name(id.to_u64()))
+        detail: bloodcast.apps.describe_folder(folder, files.root)
+        path
+    }
 }

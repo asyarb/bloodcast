@@ -3,7 +3,7 @@ namespace bloodcast.search.tests
 priv fn find(query: str, names: [str]) -> Vec<str> {
     let apps = [bloodcast.model.Item { kind: .App, name: names[i].clone(), path: "/$i/${names[i]}.app", detail: "" } for i in 0..names.len()]
     let m = fuzzy.Matcher.new(.Insensitive)
-    [r.path.clone() for r in bloodcast.search.run(mut m, query, apps, bloodcast.history.History {}, 0)]
+    [r.path.clone() for r in bloodcast.search.run(mut m, query, apps, bloodcast.index.Index.empty(), bloodcast.history.History {}, 0)]
 }
 
 test "results run from exact, through prefix and word start, to fuzzy" {
@@ -46,7 +46,7 @@ priv fn pick(mut h: bloodcast.history.History, query: str, name: str, times: u64
 priv fn ranked(h: bloodcast.history.History, query: str, names: [str], now: u64) -> Vec<str> {
     let m = fuzzy.Matcher.new(.Insensitive)
     let apps = [app(n) for n in names]
-    [r.name.clone() for r in bloodcast.search.run(mut m, query, apps, h, now)]
+    [r.name.clone() for r in bloodcast.search.run(mut m, query, apps, bloodcast.index.Index.empty(), h, now)]
 }
 
 const FF: [str; 3] = ["FF Works", "Final Fantasy", "Firefox"]
@@ -159,4 +159,76 @@ test "the most-used list is capped" {
     let h = bloodcast.history.History {}
     for n in names { pick(mut h, "", n, 1, 0) }
     assert ranked(h, "", names, 0).len() == bloodcast.search.MAX_USED
+}
+
+priv fn kind_name(k: bloodcast.model.ItemKind) -> str {
+    match k {
+        .App => "App"
+        .Folder => "Folder"
+        .File => "File"
+    }
+}
+
+/// The kinds and names found for `query` among apps and files; files are paths below home.
+priv fn mixed(h: bloodcast.history.History, query: str, names: [str], paths: [str]) -> Vec<str> {
+    let m = fuzzy.Matcher.new(.Insensitive)
+    let apps = [app(n) for n in names]
+    let files = bloodcast.index.tests.index_of(paths)
+    ["${kind_name(r.kind)} ${r.name}" for r in bloodcast.search.run(mut m, query, apps, files, h, 0)]
+}
+
+test "apps that match well come before better matching files, which come before poorly matching apps" {
+    let h = bloodcast.history.History {}
+    let found = mixed(h, "code", ["Visual Studio Code", "Cooler Demo"], ["code/", "code.txt", "x/code/", "unicode.txt"])
+    assert found == ["App Visual Studio Code", "Folder code", "Folder code", "File code.txt", "App Cooler Demo", "File unicode.txt"]
+}
+
+test "a hundred files do not bury an app" {
+    let paths: Vec<str> = ["safe/safari $i.txt" for i in 0..500]
+    let found = mixed(bloodcast.history.History {}, "saf", ["Safari"], paths)
+    assert found.len() == 100
+    assert found[0] == "App Safari"
+}
+
+test "habit puts a file on equal terms with apps, and a taught term puts it first" {
+    let h = bloodcast.history.History {}
+    let paths = ["notes.txt", "x/other notes.txt"]
+    assert mixed(h, "note", ["Notes"], paths)[0] == "App Notes"
+    h.record(bloodcast.history.Pick { query: "", id: "/Users/me/notes.txt", at: 0 })
+    assert mixed(h, "note", ["Notes"], paths)[0] == "File notes.txt"
+    // A better match still wins.
+    assert mixed(h, "note", ["Note"], paths)[0] == "App Note"
+    h.record(bloodcast.history.Pick { query: "note", id: "/Users/me/x/other notes.txt", at: 0 })
+    assert mixed(h, "note", ["Note"], paths)[0] == "File other notes.txt"
+}
+
+test "the most-used list mixes apps, folders and files, and leaves out what is gone" {
+    let h = bloodcast.history.History {}
+    pick(mut h, "", "Notes", 2, 0)
+    for id in ["/Users/me/work", "/Users/me/work", "/Users/me/work", "/Users/me/work/plan.pdf", "/Users/me/deleted.txt"] {
+        h.record(bloodcast.history.Pick { query: "", id: id.clone(), at: 0 })
+    }
+    assert mixed(h, "", ["Notes"], ["work/plan.pdf"]) == ["Folder work", "App Notes", "File plan.pdf"]
+}
+
+test "files need two characters, and say where they are" {
+    let m = fuzzy.Matcher.new(.Insensitive)
+    let files = bloodcast.index.tests.index_of(["a/plan.pdf", "b/plan.pdf", "plan.pdf"])
+    let h = bloodcast.history.History {}
+    assert bloodcast.search.run(mut m, "p", [], files, h, 0).is_empty()
+    assert [r.detail.clone() for r in bloodcast.search.run(mut m, "plan", [], files, h, 0)] == ["~", "~/a", "~/b"]
+}
+
+test "an app that is also in the home folder is listed once" {
+    let m = fuzzy.Matcher.new(.Insensitive)
+    let files = bloodcast.index.Index.new("/Users/me", 0)
+    let folder = files.add(0, "Applications", .Folder, 0, 0)
+    let _ = files.add(folder, "Mine.app", .Bundle, 0, 0)
+    let mine = bloodcast.model.Item { kind: .App, name: "Mine", path: "/Users/me/Applications/Mine.app", detail: "" }
+    let id = mine.path.clone()
+    let apps = [mine]
+    let h = bloodcast.history.History {}
+    h.record(bloodcast.history.Pick { query: "", id, at: 0 })
+    assert bloodcast.search.run(mut m, "mine", apps, files, h, 0).len() == 1
+    assert bloodcast.search.run(mut m, "", apps, files, h, 0).len() == 1
 }

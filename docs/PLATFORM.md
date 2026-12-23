@@ -87,6 +87,46 @@ Seen in the running test build: picking the third result for `ff` put it first a
 after a restart; picks made 5 ms before SIGTERM and before a normal macOS quit were saved; an app that could not be
 opened taught nothing; a damaged file was set aside.
 
+### Milestone 3 measurements
+
+Measured like milestone 1, with the real home folder (120,424 entries) and a temporary data folder.
+
+| Measure | Result |
+|---|---|
+| Keystroke to ranked results, 1 letter | median 0.4 ms, 12 keystrokes; the first after launch takes 8 to 9.6 ms |
+| 2 letters | median 1.5 ms, worst 2.3 ms, 11 keystrokes |
+| 3 or more | median 1.0 ms, worst 2.7 ms, 32 keystrokes |
+| The same while `git checkout` replaces 20,000 files | worst 3.5 ms, except the first key |
+| Search alone, synthetic 200,000 entries (`blood bench`) | 3.4 ms at worst (`il`), 1.6 ms (`rep`), 0.1 ms (long queries) |
+| Launch to searchable | 0.12 s with a saved index, 0.9 s without |
+| Scan of the whole home | 0.33 to 0.36 s with warm caches; no cold scan was measured |
+| New file to findable | 0.27 s, 3 times |
+| CPU while hidden | 0.014% over 25 s |
+| CPU during constant `git checkout` of 20,000 files | 6.4% of one core over 19 s (38% before updates were spaced out) |
+| Memory | 53 to 78 MB when fresh, 75 MB after 12 searches, 48 MB when idle for a while; peak 87 MB |
+| Shortcut event to visible panel | median 18 ms, worst 26 ms, 11 opens after the first |
+| The first open after launch | 30 to 38 ms in one sitting of 6, 42 to 49 ms in another; single runs took up to 57 ms |
+
+- **First open:** the milestone 2 build, run in turn with this one, gave 30 to 39 ms and 44 to 50 ms, so files did not
+  change it. It is **sometimes over the 50 ms target**. Showing the panel invisibly at
+  launch did not help, and the cause was not found.
+- **First key:** the milestone 2 build also takes 8 ms for it. The cause was not found.
+- **Index size:** a separate count found 698,000 visible items under home outside `~/Library`. The folders left out by
+  name bring that to 146,000, and build output and bundles to 120,000.
+
+Seen in the running test build, on a made-up home folder: a file created, renamed, moved with its folder and deleted
+while the list was open; Enter on a file and a folder, and Cmd+Enter; a file picked for `cal` coming first, also after
+a restart; an item deleted just before Enter, which gave a message and taught nothing; a damaged index, rebuilt; 6,000
+folders created and deleted at once; 30,000 created while the app was frozen, after which the index matched the disk;
+and refused folders, both by file permissions and by a sandbox rule, skipped without a word. macOS's own refusal
+is untested. That FSEvents reports dropped events was tested only with made-up records.
+
+**Signing.** The build is signed ad hoc, and this Mac has no signing identity. macOS remembers access for such a program
+by its exact contents, so a rebuilt copy may be asked again. About ten different builds were started from a
+shell that could already read Desktop, Documents and Downloads, and each indexed the whole home folder. macOS
+normally applies the terminal's access to what it starts, so a certificate should not be needed until the app starts
+by itself, at milestone 6. That case is untested.
+
 ## What the shim does
 
 - **Keeps the app out of the Dock.** `ui` switches every program to the regular policy as it opens the
@@ -95,6 +135,9 @@ opened taught nothing; a damaged file was set aside.
 - **Turns off the panel animation.** By default macOS changes the panel's size for about 215 ms after it
   appears and fades it out over about 280 ms.
 - **Reports the appearance** (light or dark), and **Finder's name for an app**.
+- **Lists a folder** with `getattrlistbulk`, and **reports changed folders** with FSEvents. It leaves out `~/Library`
+  and hidden folders, waits half a second at most to gather changes, and asks for a full scan if macOS dropped events
+  or more than 5,000 folders changed.
 
 ## For later milestones
 
@@ -120,9 +163,14 @@ opened taught nothing; a damaged file was set aside.
   Two copies sharing a folder overwrite each other's picks.
 - **History ids:** history knows items only by `Item.path`. Give every later kind a unique, stable value there
   (for emoji, the character; for web search, a fixed name) and it will learn them without changes.
-- **History and 180,000 files:** `search.run` looks each match up in the history, and the most-used list looks up
-  every item. That is free for 101 apps; measure it at milestone 3. The history holds at most 1,000 items, so
-  looking those up in the index instead is the way out.
+- **History and files:** the up to 1,000 items in the history are looked up in the index, not the other way round.
+  That takes under 1 ms. Items no longer in the index are not shown, but stay in the history.
+- **Searching stays on the main thread.** It takes at most 3.5 ms. A new source that takes longer needs a worker.
+- **Changing the index:** the worker and the main loop each hold a copy. Send an `index.Change` and apply it to both;
+  an entry's number is its position, so the copies must stay identical.
+- **The index file** is tied to the rules and the home folder, and is made again if either changes, so new settings for
+  excluded folders only need to change `files.Rules`.
+- **A made-up home:** `HOME=/some/folder BLOODCAST_DATA=/other/folder ./bloodcast` indexes only that folder.
 - **Saving:** `history.save` and `history.load` show the pattern for other data files: `AtomicFile` with mode
   `0600`, a version, and setting a damaged file aside. `Fs.write_atomic` would leave files readable by others.
 - **Quitting:** SIGINT, SIGTERM, SIGHUP and a macOS quit all end the main loop, then the workers finish queued
@@ -146,5 +194,9 @@ Run `blood build`, then type `./bloodcast` in a terminal. Press Ctrl+C there to 
 2. **Trackpad.** Type `s` and scroll the list. Only a headless test has done this so far.
 3. **Glass.** Open the panel over a bright window and over a dark one, in light and in dark appearance. The text
    should be easy to read each time.
-4. **Second display (milestone 0).** Move the pointer to each display and press Option+Space: the panel should
+4. **Files (milestone 3).** Type part of a file's name and press Enter: it opens. Try Cmd+Enter, and a folder.
+5. **Permission prompts (milestone 3).** If macOS asks for access to Desktop, Documents or Downloads, refuse one. The
+   app should go on working and find nothing inside that folder. Allow it again in System Settings > Privacy & Security >
+   Files and Folders, and restart Bloodcast.
+6. **Second display (milestone 0).** Move the pointer to each display and press Option+Space: the panel should
    open on the display with the pointer.

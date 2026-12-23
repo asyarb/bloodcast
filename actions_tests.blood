@@ -16,7 +16,7 @@ test "revealing asks Finder to select the app" {
 
 test "a failure names the app and gives only the first line of the reason" {
     let said = bloodcast.actions.explain("Odd", "The file does not exist.\nInternal detail\n")
-    assert said == "Could not open Odd. The file does not exist."
+    assert said == "Could not open Odd. It was moved or deleted."
     assert bloodcast.actions.explain("Odd", "") == "Could not open Odd."
 }
 

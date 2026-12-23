@@ -25,8 +25,9 @@ pub struct Match {
 pub struct Score {
     /// How strongly the query was used for this item before, so a taught item beats every match.
     pub taught: u64
-    pub tier: Tier
-    /// The same for longer queries that start with this one. It only separates names within a tier:
+    /// How good the match is; see `level`.
+    pub level: u64
+    /// The same as `taught` for longer queries that start with this one. It only separates names within a level:
     /// otherwise, picking a longer name would stop the exact name from finding its own item.
     pub led: u64
     pub habit: u64
@@ -35,8 +36,20 @@ pub struct Score {
 
 /// Adds what history knows to a match. There is no score without a match, so history alone cannot bring up
 /// an item.
-pub fn score(found: Match, known: bloodcast.history.Standing) -> Score {
-    Score { taught: known.picks, tier: found.tier, led: known.leads, habit: known.habit, closeness: found.closeness }
+pub fn score(found: Match, known: bloodcast.history.Standing, kind: bloodcast.model.ItemKind) -> Score {
+    let favoured = kind is .App || known.habit > 0
+    Score { taught: known.picks, level: level(found.tier, favoured), led: known.leads, habit: known.habit, closeness: found.closeness }
+}
+
+/// There are a hundred apps and a hundred thousand files, so an app that matches well comes before any file, and
+/// a file or folder only competes with apps on equal terms while it is being used.
+priv fn level(tier: Tier, favoured: bool) -> u64 {
+    match tier {
+        .Exact => if favoured { 7 } else { 4 }
+        .Prefix => if favoured { 6 } else { 3 }
+        .WordStart => if favoured { 5 } else { 2 }
+        .Fuzzy => if favoured { 1 } else { 0 }
+    }
 }
 
 /// Matches `name` against `query`, or `.None` if it does not. Ignores case. `query` should be trimmed.
@@ -95,3 +108,51 @@ priv fn is_separator(c: std.text.Char) -> bool {
 }
 
 priv fn is_small(c: std.text.Char) -> bool { std.text.upper_char(c) != c }
+
+/// How `query`, in small letters, matches the file name `name`, given that its letters are there in order. Works on
+/// bytes, because it runs for tens of thousands of names per keystroke. A name is matched exactly without its
+/// extension too, and a space in the query stands for any punctuation or none: `my report` finds `my-report.pdf`.
+pub fn file_tier(query: [u8], name: [u8]) -> Tier {
+    if file_prefix(query, name, 0) is .Some(end) { return if is_extension(name[end..]) { .Exact } else { .Prefix } }
+    let prev: u8 = ' '
+    let matched: u64 = 0
+    let initials = true
+    for at in 0..name.len() {
+        let c = name[at]
+        if bloodcast.index.starts_word(prev, c) {
+            if at > 0 && file_prefix(query, name, at) is .Some(_) { return .WordStart }
+            if initials {
+                while query[matched] == ' ' { matched += 1 }
+                initials = query[matched] == small(c)
+                matched += 1
+                if initials && matched >= query.len() { return .WordStart }
+            }
+        }
+        prev = c
+    }
+    .Fuzzy
+}
+
+/// Where in `name` the match ends, if `name` continues with `query` from byte `from`.
+pub fn file_prefix(query: [u8], name: [u8], from: u64) -> Option<u64> {
+    let n = from
+    for q in query {
+        if q == ' ' {
+            while n < name.len() && bloodcast.index.is_separator(name[n]) { n += 1 }
+            continue
+        }
+        if n >= name.len() || small(name[n]) != q { return .None }
+        n += 1
+    }
+    .Some(n)
+}
+
+/// Nothing, or something like `.pdf`.
+priv fn is_extension(rest: [u8]) -> bool {
+    if rest.len() == 0 { return true }
+    if rest[0] != '.' || rest.len() > 11 { return false }
+    for i in 1..rest.len() { if bloodcast.index.is_separator(rest[i]) { return false } }
+    true
+}
+
+priv fn small(b: u8) -> u8 { if b >= 'A' && b <= 'Z' { b + 32 } else { b } }
