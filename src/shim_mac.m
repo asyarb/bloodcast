@@ -2,9 +2,9 @@
 #import <Carbon/Carbon.h>
 #import <CoreServices/CoreServices.h>
 #import <ServiceManagement/ServiceManagement.h>
+#include <fcntl.h>
 #include <signal.h>
 #include <stdatomic.h>
-#include <sys/file.h>
 #include <sys/attr.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
@@ -115,34 +115,33 @@ void bloodcast_look_up_keyboard_languages_before_first_key(void) {
     CFRelease(keyboard);
 }
 
-// Makes this the only copy that uses the data folder `dir`. Returns 1 if it is, or if the folder cannot be used, and 0 if
-// there is another, which is then asked to show itself. The lock goes when the program ends, however it ends.
+static void survive_other_copies_until_main_loop_listens(void) { signal(SIGUSR1, SIG_IGN); }
+
+static int open_lock_kept_until_exit(NSString *folder) {
+    [NSFileManager.defaultManager createDirectoryAtPath:folder withIntermediateDirectories:YES
+                                             attributes:@{ NSFilePosixPermissions : @0700 } error:NULL];
+    return open([folder stringByAppendingPathComponent:@"running.lock"].fileSystemRepresentation,
+                O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600);
+}
+
+static struct flock whole_file(void) { return (struct flock){ .l_type = F_WRLCK, .l_whence = SEEK_SET }; }
+
 int32_t bloodcast_is_only_copy_or_show_the_other(const uint8_t *dir, uint64_t dir_len) {
-    // Until the main loop listens, a second copy must not end this one.
-    signal(SIGUSR1, SIG_IGN);
+    survive_other_copies_until_main_loop_listens();
     @autoreleasepool {
-        NSString *folder = [[NSString alloc] initWithBytes:dir length:dir_len encoding:NSUTF8StringEncoding];
-        if (!folder) return 1;
-        [NSFileManager.defaultManager createDirectoryAtPath:folder withIntermediateDirectories:YES
-                                                 attributes:@{ NSFilePosixPermissions : @0700 } error:NULL];
-        int fd = open([folder stringByAppendingPathComponent:@"running.lock"].fileSystemRepresentation,
-                      O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600);
-        if (fd < 0) return 1;
-        char text[16] = {0};
-        if (flock(fd, LOCK_EX | LOCK_NB) == 0) {
-            int length = snprintf(text, sizeof text, "%d", getpid());
-            ftruncate(fd, 0);
-            pwrite(fd, text, (size_t)length, 0);
-            return 1;  // The lock lasts as long as `fd` is open.
+        NSString *folder = text_from(dir, dir_len);
+        int lock = folder ? open_lock_kept_until_exit(folder) : -1;
+        while (lock >= 0) {
+            struct flock mine = whole_file(), holder = whole_file();
+            if (fcntl(lock, F_SETLK, &mine) == 0) return 1;
+            bool anotherHoldsIt = errno == EAGAIN || errno == EACCES;
+            if (!anotherHoldsIt || fcntl(lock, F_GETLK, &holder) != 0) break;
+            if (holder.l_type == F_UNLCK) continue;
+            bool holderIsOneProcess = holder.l_pid > 1;
+            if (holderIsOneProcess) kill(holder.l_pid, SIGUSR1);
+            return 0;
         }
-        bool taken = errno == EWOULDBLOCK;
-        // The other copy may have started just now and not have written its number yet.
-        for (int i = 0; taken && i < 20 && pread(fd, text, sizeof text - 1, 0) <= 0; i++) usleep(10000);
-        pid_t other = atoi(text);
-        close(fd);
-        if (!taken) return 1;
-        if (other > 1) kill(other, SIGUSR1);
-        return 0;
+        return 1;
     }
 }
 
