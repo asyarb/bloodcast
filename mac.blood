@@ -35,3 +35,19 @@ pub shareable extern service Disk {
     /// Sleeps until folders have changed, writes them into `out`, and returns the number of bytes. For one thread.
     fn watch_next(mut out: [u8]) -> u64 = "bloodcast_watch_next"
 }
+
+/// The clipboard of macOS. `count` is safe on any thread; the rest is for the one thread that watches the clipboard.
+pub shareable extern service Clipboard {
+    /// How many times the contents have changed. Needs no permission.
+    fn count() -> i64 = "bloodcast_clip_count"
+
+    /// `0` if macOS will ask the user at the first read, `1` if at every read, `2` if reading is allowed, `3` if denied.
+    fn access() -> i32 = "bloodcast_clip_access"
+
+    /// Passes over what is there now without looking at it.
+    fn skip() = "bloodcast_clip_skip"
+
+    /// Writes the text copied since the last `skip` or `read` into `out` and returns its length: `0` if there is nothing to
+    /// keep, `-1` to try again later, `-2` if macOS refused. Can take as long as the user or the other app does.
+    fn read(mut out: [u8]) -> i64 = "bloodcast_clip_read"
+}

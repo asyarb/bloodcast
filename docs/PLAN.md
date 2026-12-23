@@ -53,6 +53,7 @@ The panel, the shortcut and background wake-ups were run in milestone 0, and app
 | Fuzzy matching with no allocation per candidate | `fuzzy.Matcher` |
 | Change events for the app folders | `watch` (FSEvents). Files use the shim instead, see below |
 | Copying text | `ui.Window.clipboard_write` |
+| Telling a clip from another by its contents | `std.hash.Xxh64` |
 
 Apps, files and folders are opened by running `/usr/bin/open <path>`, and web searches by `/usr/bin/open -u <address>`,
 with the path or address as a single argument, never through a shell. `ui.desktop.open_url` would do for the web, but
@@ -69,8 +70,8 @@ One small Objective-C shim, `shim_mac.m`, covers what Blood does not offer:
   needs a call per item. It also never makes iCloud download a folder.
 - **File changes:** `watch` keeps every path it has seen in memory, checks each changed file separately, and cannot
   leave out `~/Library`. The shim asks FSEvents for changed folders only, which is all the index needs.
-- **Clipboard history** (milestone 5): Blood can read and write clipboard text, but cannot report the change
-  counter, the privacy markers or the permission state.
+- **Clipboard history:** Blood can read and write clipboard text, but only on the window's thread, and it cannot report
+  the change counter, the privacy markers or the permission state. The shim does all of these on a thread of their own.
 
 ### Code layout
 
@@ -88,7 +89,8 @@ One small Objective-C shim, `shim_mac.m`, covers what Blood does not offer:
 | `files.blood` | Exclusion rules; scans folders into the index; loads and saves it |
 | `emoji.blood` | Finding emoji and symbols |
 | `emoji_table.blood` | The emoji and symbols themselves, written by [`emoji/generate.py`](../emoji/README.md) |
-| `clipboard.blood` | Clipboard history: what to keep, limits, load and save |
+| `clipboard.blood` | Clipboard history: what to keep, limits, search, load and save |
+| `recorder.blood` | Clipboard history: the thread that watches the clipboard, and the one that saves |
 | `shim_mac.m`, `mac.blood` | The shim, and its Blood declarations |
 | `web.blood` | Search engine URL templates and query encoding |
 | `actions.blood` | Open, reveal, search the web. Copying is in `main.blood`, because it needs the window |
@@ -154,19 +156,32 @@ experiment needed about 5 s with cold ones. It only happens in the background.
 
 Type `clipboard` and press Enter, or press Cmd+Shift+V anywhere, to open the list: newest first, and
 searchable as you type. Clipboard text stays out of the main results so private text does not appear
-while you look for an app.
+while you look for an app. Search finds items containing every word typed, in any order, ignoring case. Enter copies the
+item back, moves it to the top and hides the panel. Nothing is pasted automatically.
 
 - **Noticing copies:** macOS sends no event when the clipboard changes, so Bloodcast compares a change
   counter twice a second. It reads the contents only when the counter moves. This is the app's only
   polling, and it stops when the feature is off.
-- **Permission:** since macOS 15.4, reading the clipboard in the background makes macOS ask first.
-  Clipboard history needs Bloodcast set to always allow in System Settings. The feature stays off until
-  you turn it on, and turning it on explains this. Everything else works without it.
+- **Off until you turn it on.** Opening the list while it is off explains what is recorded, where, and that it is not
+  encrypted. The first choice there is to leave it off, so pressing Enter twice does not turn it on.
+- **Permission:** since macOS 15.4, macOS can ask before an app reads the clipboard in the background, and Bloodcast then
+  has to be allowed in System Settings > Privacy & Security > Paste from Other Apps. macOS 27.0
+  [does not ask by default](PLATFORM.md#clipboard-permission) on this Mac. If it does, Bloodcast reads once to make it
+  ask. If the answer is no, or "ask every time", it stops reading and the list says so and how to fix it.
+- **Never waits:** a thread of its own reads the clipboard, so an open permission prompt or a slow app does not hold up
+  the panel.
 - **What is skipped:** anything the copying app marks as concealed, transient or auto-generated, which is
-  how many password managers flag passwords. An app that does not mark its copies will be recorded.
-- **Limits:** 500 items or 30 days, whichever comes first, and 100 KB per item. Copying the same text
-  again moves it to the top.
-- **Control:** delete one item, clear everything, or turn it off from settings.
+  how many password managers flag passwords. The markers are checked before anything is read. An app that does not mark
+  its copies will be recorded. Also skipped: files and folders, even with their names as text; pictures; blank text; and
+  whatever was copied before the history was turned on, or while Bloodcast was not running or not allowed to read.
+- **What is recorded of mixed copies:** the text, if there is a picture with it; the address, if there is only a link;
+  all of them, one a line, if several texts were copied at once.
+- **Bloodcast's own copies** are never read back, so emoji and symbols do not appear in the list.
+- **Limits:** 500 items or 30 days, whichever comes first, and 100 KB per item. Longer text is not kept at all, because
+  half a text would be a nasty surprise when pasted. Copying the same text again moves it to the top.
+- **Control:** Cmd+Backspace deletes the selected item. Cmd+Shift+Backspace leads to a page for deleting everything and
+  for turning the history off, keeping or deleting what is saved. Its first choice is to go back, so nothing is lost by
+  pressing Enter too soon. While it is off nothing is polled, and Cmd+Shift+V belongs to other apps again.
 
 ### Ranking
 
@@ -220,9 +235,10 @@ Rules the tests must hold:
 | Up / Down | Move the selection |
 | Enter, or a click | Open, copy or search |
 | Cmd+Enter | Reveal in Finder (files, folders, apps). Does nothing for emoji and the web |
-| Esc | Clear the text, then hide |
-| Cmd+Shift+V | Open clipboard history |
-| Cmd+Backspace | Delete the selected clipboard item |
+| Esc | Clear the text, then hide. On the page for clearing the clipboard history, go back |
+| Cmd+Shift+V | Show or hide the clipboard history. Only while it is on |
+| Cmd+Backspace | In the clipboard history, delete the selected item. Elsewhere, delete what is typed |
+| Cmd+Shift+Backspace | In the clipboard history, choose between deleting everything and turning it off |
 | Cmd+, | Settings |
 
 Clicking elsewhere hides the panel. The query is cleared each time it opens. If something cannot be
@@ -243,19 +259,25 @@ picked and what you typed to find them. A damaged one is kept as `history.damage
 pick, and quitting waits up to three seconds for a launch in progress, so the last pick is not lost.
 
 Clipboard history is stored unencrypted, readable only by your macOS user account. Other programs running
-as you could read it.
+as you could read it, and backups such as Time Machine include it. Each item is a file of its own in
+`clipboard.noindex`, a folder name that Spotlight skips. So a copy never rewrites the others, and a damaged file costs one
+item: it is renamed to end in `.damaged` and goes when it is too old or everything is cleared. Copied text never appears
+in messages, logs or the usage history.
+
+Settings are `settings.json`, for now only whether the clipboard history is on. A damaged file is kept as
+`settings.damaged.json`, and the settings go back to the standard ones, so the clipboard history is then off.
 
 ## Speed targets
 
 Measured on this M2. The two opening times were [measured differently](PLATFORM.md#milestone-1-measurements),
 so do not compare them.
 
-| Measure | Target | Milestone 0, empty panel | Milestone 1, 101 apps | Milestone 2, full history | Milestone 3, 120,000 files | Milestone 4, emoji and web |
-|---|---|---|---|---|---|---|
-| Shortcut to visible panel | under 50 ms | median 12 ms, worst 43 ms | median 8 ms, worst 46 ms | median 16 to 21 ms, first after launch 45 to 57 ms; [milestone 1 now measures the same](PLATFORM.md#milestone-2-measurements) | median 18 ms, first after launch 30 to 57 ms, [same as before](PLATFORM.md#milestone-3-measurements) | median 9 to 14 ms, first after launch 40 to 62 ms |
-| Keystroke to ranked results, all sources | under 8 ms | not measured | median 0.3 ms, worst 8.7 ms | median 0.3 ms, worst 8.3 ms | median 0.4 ms for one letter, 1.5 ms for two, 1.0 ms for more; worst 2.7 ms, but 8 to 9.6 ms for the first key after launch | [measured differently](PLATFORM.md#milestone-4-measurements): median 2 ms, first key 6 to 9 ms, up to 15 ms when new emoji are drawn |
-| CPU while hidden | about 0%, including the clipboard check | 0.03%, no clipboard check yet | 0.01%, no clipboard check yet | 0.01%, no clipboard check yet | 0.014%, no clipboard check yet | 0.010 to 0.014%, no clipboard check yet |
-| Memory with the full index | under 150 MB | 26 MB before any index | 25 MB fresh, 37 MB after use, no file index yet | 27 MB fresh; 44 MB fresh and 56 MB after use with a full history; no file index yet | 50 to 78 MB, peak 87 MB | 52 to 70 MB, peak 89 MB |
+| Measure | Target | Milestone 0, empty panel | Milestone 1, 101 apps | Milestone 2, full history | Milestone 3, 120,000 files | Milestone 4, emoji and web | Milestone 5, clipboard history |
+|---|---|---|---|---|---|---|---|
+| Shortcut to visible panel | under 50 ms | median 12 ms, worst 43 ms | median 8 ms, worst 46 ms | median 16 to 21 ms, first after launch 45 to 57 ms; [milestone 1 now measures the same](PLATFORM.md#milestone-2-measurements) | median 18 ms, first after launch 30 to 57 ms, [same as before](PLATFORM.md#milestone-3-measurements) | median 9 to 14 ms, first after launch 40 to 62 ms | median 8 to 9 ms, up to 23 ms between the two lists; first after launch 39 to 55 ms |
+| Keystroke to ranked results, all sources | under 8 ms | not measured | median 0.3 ms, worst 8.7 ms | median 0.3 ms, worst 8.3 ms | median 0.4 ms for one letter, 1.5 ms for two, 1.0 ms for more; worst 2.7 ms, but 8 to 9.6 ms for the first key after launch | [measured differently](PLATFORM.md#milestone-4-measurements): median 2 ms, first key 6 to 9 ms, up to 15 ms when new emoji are drawn | the same; 0.6 to 2.4 ms in a full clipboard history |
+| CPU while hidden | about 0%, including the clipboard check | 0.03%, no clipboard check yet | 0.01%, no clipboard check yet | 0.01%, no clipboard check yet | 0.014%, no clipboard check yet | 0.010 to 0.014%, no clipboard check yet | 0.010% with the clipboard check, 0.007% without |
+| Memory with the full index | under 150 MB | 26 MB before any index | 25 MB fresh, 37 MB after use, no file index yet | 27 MB fresh; 44 MB fresh and 56 MB after use with a full history; no file index yet | 50 to 78 MB, peak 87 MB | 66 MB, peak 84 MB; with 500 clips of 100 KB each 142 to 147 MB, [peak 160 to 167 MB](PLATFORM.md#milestone-5-measurements) |
 
 ## Milestones
 
@@ -306,6 +328,10 @@ clipboard. The real clipboard and the page a search opens
 Done when copies from other apps appear, marked passwords do not, the limits hold, and idle CPU is still
 about 0%.
 
+Status: built. All of this was [seen in the running app](PLATFORM.md#milestone-5-measurements) with copies made by
+another program, on a private clipboard, with input sent from inside a test build. The real clipboard, a real password
+manager and macOS's own prompt [need a person](PLATFORM.md#still-to-check-by-hand).
+
 **6. Settings and daily use.** Settings window, `Bloodcast.app` bundle with an icon, launch at login,
 first-run check that Cmd+Space is free (claiming it succeeds even when another app has it), switch from Option+Space to Cmd+Space.
 Done when it has replaced Spotlight's shortcut and starts at login.
@@ -321,8 +347,8 @@ Learning comes before files because it shapes the item model, and it is what mak
 | **A second window raises idle CPU**, because `ui.app.Runner` then wakes every 16 ms | Measure at milestone 6; open the settings window only while in use |
 | **Cmd+Space belongs to Spotlight** on this Mac today | You turn it off in System Settings > Keyboard > Keyboard Shortcuts > Spotlight at milestone 6; Option+Space until then |
 | **macOS asks for access** to Desktop, Documents and Downloads, and may ask again after each rebuild, since this Mac has no code-signing identity | Not needed yet: started from a terminal, no rebuilt copy was refused. Look again at milestone 6, when the app starts by itself. Refused folders are skipped |
-| **Clipboard permission is refused, or macOS keeps asking** | Check the permission state before reading, never read while it is denied, and show how to fix it in settings |
-| **Cmd+Shift+V already pastes without formatting** in some apps, and a global shortcut would override it | Make the shortcut changeable, and possible to turn off |
+| **Clipboard permission is refused, or macOS keeps asking** | Settled at milestone 5: the state is checked before reading, nothing is read while macOS refuses or would ask every time, and the list shows how to fix it. A later macOS may start asking by default |
+| **Cmd+Shift+V already pastes without formatting** in some apps, and a global shortcut would override it | It is claimed only while the clipboard history is on, and typing `clipboard` works without it. Milestone 6 can make it changeable, if you want to keep it |
 | **Matching every name per keystroke is too slow** | Settled at milestone 3: a letter mask per name skips most of them, so one core takes at most 3.5 ms for 200,000 entries. Run `blood bench` after changing the search |
 
 ## Testing

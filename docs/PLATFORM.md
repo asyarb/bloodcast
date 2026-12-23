@@ -157,6 +157,62 @@ search with spaces, `&`, `#`, `+`, `%`, quotes, `é` and `東京` was sent by th
 exactly as typed, and left nothing in the history. One real Google search was opened without an error; its page was not
 looked at. The copies went to a private clipboard in the test build, so the real one still needs a check by hand.
 
+### Milestone 5 measurements
+
+Measured like milestone 4, but with a made-up home folder of 120,000 files, a private clipboard, and invented text. The
+milestone 4 build ran in turn with this one. "Full" is 500 items of 100 KB, 51 MB in all, which is as much as the limits
+allow and far more than ordinary use.
+
+| Measure | Milestone 4 | Milestone 5 |
+|---|---|---|
+| CPU while hidden, 40 s | 0.0073% | 0.0069% with the history off, 0.0097% on and full |
+| Wake-ups a second | 6.6 | 7.6 off, 9.5 on |
+| Copy in another app to saved on disk | | median 224 ms, worst 499 ms, 35 copies: the wait for the next check. After 5 minutes hidden, 218 ms |
+| Key to new list, history full | | median 0.6 ms for words that are found, 2.4 ms for one that is not; first key 5.7 ms |
+| Key to new list, ordinary search | median 2 ms, worst 7.9 ms | median 2 ms, worst 7.8 ms |
+| First opening, Option+Space | 41 to 47 ms, 5 launches | 39 to 42 ms, 5 launches |
+| First opening, Cmd+Shift+V | | 45 to 55 ms, about 15 launches: **sometimes over the target** |
+| Later openings, Option+Space | median 8.7 ms, worst 11.5 ms | median 9.0 ms, worst 11.5 ms |
+| Later openings, Cmd+Shift+V | | median 8.1 ms, worst 10.4 ms |
+| Alternating between the two | | 8 to 23 ms: the panel changes size |
+| Memory, history off | 67 MB, peak 84 MB | 66 MB, peak 84 MB |
+| Memory, history full | | 142 to 147 MB, **peak 160 to 167 MB** |
+
+- **The very first start of a freshly built program** can be slower: 84 and 407 ms to the first opening, once each. It
+  did not happen again with the same build. The first keys can then take 20 to 38 ms too, instead of 7 to 9.
+- **Memory:** Blood keeps every text over 64 KB in a block of 144 KB, so a full history takes 72 MB instead of 51. The
+  150 MB target is met at rest, but not at the peak, and only with hundreds of texts over 64 KB.
+- **Search alone** (`blood bench`): 1.9 ms through all 500 items without a match, 2.3 ms for a word with accents.
+
+Seen in the running test build, with another program doing the copying:
+
+- Recorded: text, a link, Japanese, Polish, Arabic and emoji, two texts at once, UTF-16, a picture with text, line breaks,
+  and a text of exactly 100 KB.
+- Not recorded, and contents never read: concealed, transient and auto-generated copies, a marker on the second of two
+  items, files, a picture alone, Bloodcast's own emoji, and copies made while the history was off or macOS denied access.
+  One byte over 100 KB and blank text were read but not kept.
+- An app that took 4 seconds to hand over its text: the panel opened, searched and answered as usual meanwhile.
+- Search, copying back, a copy back that was made to fail, deleting one item, clearing, and turning off and on.
+- The same text twice, 501 saved items, an item turning 30 days old while the app ran, and a restart.
+- Three damaged items and a damaged settings file, a folder that could not be written, and quitting right after a copy.
+- The answer "ask every time" to macOS's question, simulated: the panel opens by itself and says what to do.
+- The list, search, the explanation, the denied state and the empty list in light and dark; the other pages in one of
+  them. The main results never showed copied text, and the usage history held none.
+
+### Clipboard permission
+
+- **This macOS does not ask by default.** `NSPasteboard.accessBehavior` was read, without touching the contents, from a
+  bare program started by a shell, the same program started by `launchd`, and an ad hoc signed `.app` started with
+  `open`. All three got "always allow", although none had ever asked.
+- **It does with Apple's preview switch.** With `-EnablePasteboardPrivacyDeveloperPreview YES` as arguments, the first and
+  the last got "default", which means that the first read asks. So `./bloodcast -EnablePasteboardPrivacyDeveloperPreview YES`
+  tries out the real prompt without changing any setting.
+- **So the bundle and its signature make no difference to the state before anyone has answered.** Whether an answer
+  survives a rebuild, and which name System Settings lists for a program started from a terminal, is unknown, because
+  answering the prompt is left to the user.
+- Bloodcast compares the state twice a second, but whether macOS updates it in a running program is untested. If not, a
+  restart is needed after changing it in System Settings.
+
 **Signing.** The build is signed ad hoc, and this Mac has no signing identity. macOS remembers access for such a program
 by its exact contents, so a rebuilt copy may be asked again. About ten different builds were started from a
 shell that could already read Desktop, Documents and Downloads, and each indexed the whole home folder. macOS
@@ -174,6 +230,8 @@ by itself, at milestone 6. That case is untested.
 - **Lists a folder** with `getattrlistbulk`, and **reports changed folders** with FSEvents. It leaves out `~/Library`
   and hidden folders, waits half a second at most to gather changes, and asks for a full scan if macOS dropped events
   or more than 5,000 folders changed.
+- **Watches the clipboard:** the change counter, the permission state, and one call that checks the markers of every item
+  before it reads any text.
 
 ## For later milestones
 
@@ -205,9 +263,19 @@ by itself, at milestone 6. That case is untested.
 - **Copying:** `ui.Window.clipboard_write` replaces the clipboard with plain text and returns whether it worked. It
   needs no permission. It works while the panel is hidden, but only on the main thread, so `hand_over` in `main.blood`
   does it and not a worker.
-- **The clipboard in milestone 5:** Bloodcast's own copies raise the change counter like anyone else's, so decide
-  whether emoji belong in the clipboard history; `clipboard_write` cannot mark them. Reading is what macOS asks about,
-  not writing.
+- **The clipboard belongs to one thread.** `NSPasteboard.generalPasteboard` is a single object for the whole program, and
+  using it from two threads crashed. `ui` uses it on the main thread, also for Cmd+C and Cmd+V in the text field. The
+  recorder therefore reads with the C Pasteboard Manager and a `PasteboardRef` of its own. Tens of thousands of copies
+  during its reads gave no crash and no torn text.
+- **Bloodcast's own copies** raise the change counter like anyone else's. `copy` in `main.blood` notes the counter after
+  each, so that the recorder does not read them. Send every new kind of copy through it.
+- **Settings:** add a field with a default to `settings.Settings`, and read it in `decode`. Change it in the model and
+  push `Chore.SaveSettings`; one thread does all the saving. The settings window can turn the clipboard history on and off
+  the same way as the page in the panel, `State.choose`.
+- **Cmd+Shift+V** is claimed and given back in `claim_clips_shortcut`. macOS accepted and released the real one in a small
+  test program. While it is held, no other app receives it.
+- **As an app that starts by itself**, Bloodcast is asked about by its own name, and no longer possibly the
+  terminal's. Repeat the hand check of the clipboard permission with the finished `Bloodcast.app`.
 - **Drawing while hidden:** hiding draws two more frames. If something makes the hidden panel draw a third within about
   17 ms, macOS makes it wait for a full second, and an opening in that time waits too: 660 ms was measured. A worker's
   result is enough to cause it, so do not send one straight after hiding. Copying therefore teaches the main loop's
@@ -217,7 +285,8 @@ by itself, at milestone 6. That case is untested.
   field, come out grey.
 - **Test input:** a made-up key event carries only characters up to U+FFFF. Send emoji to the text field with
   `insertText:`, as macOS does. A test build can swap `NSPasteboard.generalPasteboard` for a private one, and define
-  `RegisterEventHotKey` itself so as not to share the shortcut with a running copy.
+  `RegisterEventHotKey` itself so as not to share the shortcut with a running copy. For the clipboard history it must also
+  define `PasteboardCreate`, or the recorder would read the real clipboard. Make it refuse to start without a private one.
 - **Changing the index:** the worker and the main loop each hold a copy. Send an `index.Change` and apply it to both;
   an entry's number is its position, so the copies must stay identical.
 - **The index file** is tied to the rules and the home folder, and is made again if either changes, so new settings for
@@ -253,5 +322,14 @@ Run `blood build`, then type `./bloodcast` in a terminal. Press Ctrl+C there to 
 6. **Emoji (milestone 4).** Type `:rocket` and press Enter, then paste into any app: 🚀 appears. Type `:` and the rocket
    is first. Do the same with `:em dash`.
 7. **Web (milestone 4).** Type `cats & dogs 東京` and press Enter: your browser shows Google results for exactly that.
-8. **Second display (milestone 0).** Move the pointer to each display and press Option+Space: the panel should
+8. **Clipboard history (milestone 5).** Type `clipboard`, press Enter, read the page and choose "Turn on". Copy text in
+   two apps, press Cmd+Shift+V, and pick the older one with Enter: pasting gives that text. Press Cmd+Shift+Backspace in
+   the list and choose "Turn off, and delete" when done.
+   - **Password manager:** copy a password with it. The list must not show it. If it does, that app does not mark its copies.
+   - **Paste without formatting:** press Cmd+Shift+V in an app that uses it for that, such as a browser. It opens the list
+     instead. Decide whether that is acceptable.
+   - **Permission:** start `./bloodcast -EnablePasteboardPrivacyDeveloperPreview YES`, turn the history on and copy something.
+     macOS should ask, and the panel should go on working while it does. Look for the name in System Settings > Privacy &
+     Security > Paste from Other Apps, refuse it there, and see whether the list says so without a restart.
+9. **Second display (milestone 0).** Move the pointer to each display and press Option+Space: the panel should
    open on the display with the pointer.

@@ -1,0 +1,274 @@
+/// The clipboard history: what is kept, for how long, and how it is saved.
+///
+/// Deciding is pure, with the time passed in as milliseconds since 1970. Only `load`, `carry_out` and `sweep` touch the
+/// disk. Each item is a file of its own, so that a copy never rewrites the others and a damaged file costs one item.
+/// Nothing here ever puts copied text into a message or a log.
+namespace bloodcast.clipboard
+
+/// One copied text.
+@derive(Eq, Show)
+pub struct Clip {
+    /// Exactly as it was copied.
+    pub text: str
+    /// Its first words on one line, for the list.
+    pub preview: str
+    /// When it was last copied. No two clips have the same.
+    pub at: u64
+    pub hash: u64
+}
+
+@derive(Eq, Show)
+pub struct Clips {
+    /// Newest first.
+    pub items: Vec<Clip> = []
+}
+
+/// Something to do on the disk.
+@derive(Eq, Show)
+pub enum Chore {
+    /// Reads the saved items.
+    Load
+    Write { name: str, text: str }
+    Remove { name: str }
+    /// Removes every item.
+    Clear
+    SaveSettings { settings: bloodcast.settings.Settings }
+}
+
+/// What macOS lets Bloodcast do with other apps' copies.
+@derive(Copy, Eq, Show)
+pub enum Access {
+    /// It has not been asked yet: the first read makes macOS ask the user.
+    Unasked
+    /// It asks the user again at every read.
+    Asks
+    Allowed
+    Denied
+}
+
+/// Whether to read by itself. Not while macOS would ask about every single copy.
+pub fn Access.may_read(a: Access) -> bool { a is .Allowed | .Unasked }
+
+pub const MAX_ITEMS: u64 = 500
+/// Longer texts are not kept at all: half a text would be a nasty surprise when pasted.
+pub const MAX_TEXT: u64 = 102400
+/// Thirty days.
+pub const MAX_AGE_MS: u64 = 2592000000
+
+/// How many characters of an item the list can show.
+const MAX_PREVIEW: u64 = 160
+
+/// Spotlight does not look inside folders with this ending.
+const FOLDER: str = "clipboard.noindex"
+const ENDING: str = ".clip"
+const DAMAGED: str = ".damaged"
+
+/// Empty and blank texts are not worth keeping.
+pub fn is_kept(text: str) -> bool { text.len() <= MAX_TEXT && !text.trim().is_empty() && !preview(text).is_empty() }
+
+pub fn Clip.new(move text: str, at: u64) -> Clip {
+    let hash = hash_of(text)
+    Clip { preview: preview(text), at, hash, text }
+}
+
+priv fn hash_of(text: str) -> u64 {
+    let h = std.hash.Xxh64.new(0)
+    h.update(text)
+    h.finish()
+}
+
+/// The name of its file, which says when it was copied and what it should contain.
+pub fn Clip.name(c: Clip) -> str { "${c.at}-${c.hash}$ENDING" }
+
+/// Whether the text with this preview is a web address and nothing else.
+pub fn is_link(preview: str) -> bool {
+    (preview.starts_with("https://") || preview.starts_with("http://")) && !preview.contains(" ")
+}
+
+/// `text` on one line: line breaks and runs of spaces become one space, and characters that cannot be seen but could
+/// disturb the rest of the line are left out.
+pub fn preview(text: str) -> str {
+    let out = ""
+    let gap = false
+    let count: u64 = 0
+    for c in text.chars() {
+        if std.text.is_whitespace(c) || c < 32 || (c >= 127 && c < 160) {
+            gap = !out.is_empty()
+            continue
+        }
+        if is_invisible(c) { continue }
+        if count >= MAX_PREVIEW { break }
+        if gap { out.push(" ") }
+        gap = false
+        std.text.push_char(mut out, c)
+        count += 1
+    }
+    out
+}
+
+/// Marks that turn the direction of writing around, and the byte order mark.
+priv fn is_invisible(c: std.text.Char) -> bool {
+    (c >= 0x202a && c <= 0x202e) || (c >= 0x2066 && c <= 0x2069) || c == 0x200e || c == 0x200f || c == 0xfeff
+}
+
+/// Puts `text` at the top, whether it is new or was copied before, and returns what has to change on the disk.
+pub fn Clips.add(mut c: Clips, text: str, now: u64) -> Vec<Chore> {
+    if !is_kept(text) { return [] }
+    let chores: Vec<Chore> = []
+    // Later than the last one even if the clock was set back, so that the order survives a restart.
+    let at = if c.items.is_empty() { now } else { std.num.max(now, c.items[0].at + 1) }
+    let clip = Clip.new(text.clone(), at)
+    chores.push(.Write { name: clip.name(), text: text.clone() })
+    for i in 0..c.items.len() {
+        if c.items[i].hash == clip.hash && c.items[i].text == clip.text {
+            chores.push(.Remove { name: c.items[i].name() })
+            let _ = c.items.remove(i) catch { std.NotFound { .. } => return [] }
+            break
+        }
+    }
+    c.items.insert(0, move clip) catch { std.NotFound { .. } => return [] }
+    chores.append_move(c.expire(now))
+    chores
+}
+
+/// Drops what is too old or too much.
+pub fn Clips.expire(mut c: Clips, now: u64) -> Vec<Chore> {
+    let chores: Vec<Chore> = []
+    while c.items.len() > 0 {
+        let last = c.items.len() - 1
+        if c.items.len() <= MAX_ITEMS && !is_old(c.items[last].at, now) { break }
+        chores.push(.Remove { name: c.items[last].name() })
+        c.items.truncate(last)
+    }
+    chores
+}
+
+priv fn is_old(at: u64, now: u64) -> bool { now > at && now - at > MAX_AGE_MS }
+
+/// The place of the clip called `name`.
+pub fn Clips.find(c: Clips, name: str) -> Option<u64> {
+    for i in 0..c.items.len() { if c.items[i].name() == name { return .Some(i) } }
+    .None
+}
+
+pub fn Clips.remove(mut c: Clips, name: str) -> Vec<Chore> {
+    let .Some(i) = c.find(name) else { return [] }
+    let _ = c.items.remove(i) catch { std.NotFound { .. } => return [] }
+    [.Remove { name: name.clone() }]
+}
+
+/// The places of the clips that contain every word of `query`, newest first. Ignores case.
+pub fn Clips.search(c: Clips, query: str) -> Vec<u64> {
+    let words = [spellings(w) for w in std.text.split_whitespace(query)]
+    [i for i in 0..c.items.len() if contains_all(c.items[i].text, words)]
+}
+
+priv fn contains_all(text: str, words: [Vec<str>]) -> bool {
+    for w in words { if !(w.any { s => (try std.text.find_fold_from(text, s, 0)).is_ok() }) { return false } }
+    true
+}
+
+/// The ways to write `word` that are worth looking for. The search itself ignores the case of the letters A to Z, so
+/// only others, such as É, need more than one: `élan` also finds `Élan` and `ÉLAN`.
+priv fn spellings(word: str) -> Vec<str> {
+    let lower = std.text.lower(word)
+    let out: Vec<str> = [lower.clone()]
+    if lower.is_empty() || std.bytes.find_non_ascii(lower, 0, lower.len()) == lower.len() { return out }
+    let first = std.text.decode_char(lower, 0).len
+    for s in [std.text.upper(word), "${std.text.upper(lower[..first])}${lower[first..]}", word.clone()] {
+        if !out.contains(s) { out.push(s.clone()) }
+    }
+    out
+}
+
+/// How long ago `at` was, in the words of the list.
+pub fn ago(at: u64, now: u64) -> str {
+    let minutes = if now > at { (now - at) / 60000 } else { 0 }
+    if minutes < 1 { return "Just now" }
+    if minutes < 60 { return "$minutes min ago" }
+    let hours = minutes / 60
+    if hours < 24 { return if hours == 1 { "1 hour ago" } else { "$hours hours ago" } }
+    let days = hours / 24
+    if days == 1 { "1 day ago" } else { "$days days ago" }
+}
+
+/// When the file `name` was copied, if it is the name of a clip, damaged or not.
+priv fn time_of(name: str) -> Option<u64> {
+    let at = name.find("-") catch { std.NotFound { .. } => return .None }
+    (try std.num.parse_u64(name[..at])).ok()
+}
+
+/// The items saved in `dir`, within the limits. What is too old goes, and so does what an interrupted save left behind.
+/// A damaged file is set aside under another name, where it stays until it is too old or everything is cleared.
+pub fn load(dir: str, now: u64) -> Clips needs { std.sys.Fs, std.sys.Stdio } {
+    sweep(dir, now)
+    let folder = std.path.join(dir, FOLDER)
+    let entries = std.sys.Fs.list(folder) catch { std.sys.IoError { .. } => return Clips {} }
+    let c = Clips {}
+    for e in entries {
+        let path = std.path.join(folder, e.name)
+        if e.name.ends_with(DAMAGED) { continue }
+        if !e.name.ends_with(ENDING) {
+            if e.name.contains(ENDING) { remove_file(path) }
+            continue
+        }
+        if read_clip(path, e.name) is .Some(clip) { c.items.push(clip) } else {
+            std.sys.Fs.rename(path, "$path$DAMAGED") catch {
+                std.sys.IoError { .. } => std.sys.Stdio.eprintln("bloodcast: could not set aside a damaged clipboard item")
+            }
+        }
+    }
+    c.items.sort_by { a, b => b.at.cmp(a.at) }
+    // The same text twice, if Bloodcast was stopped between writing the new file and removing the old one.
+    let seen: Set<u64> = Set.new()
+    let extra = [i.name() for i in c.items if !seen.insert(i.hash)]
+    for name in extra { for chore in c.remove(name) { let _ = carry_out(chore, dir) } }
+    for chore in c.expire(now) { let _ = carry_out(chore, dir) }
+    c
+}
+
+/// The clip in the file at `path`, or `.None` if that is not what was saved there.
+priv fn read_clip(path: str, name: str) -> Option<Clip> needs { std.sys.Fs } {
+    let .Some(at) = time_of(name) else { return .None }
+    try {
+        let text = std.sys.Fs.read_regular_bounded_nofollow(path, MAX_TEXT)?.to_str()?
+        let clip = Clip.new(move text, at)
+        if clip.name() == name && is_kept(clip.text) { .Some(clip) } else { .None }
+    } catch {
+        std.sys.IoError { .. } => .None
+        std.Malformed { .. } => .None
+    }
+}
+
+/// Removes files that are too old, by their names alone, so it also works while the history is off and not in memory.
+pub fn sweep(dir: str, now: u64) needs { std.sys.Fs } {
+    let folder = std.path.join(dir, FOLDER)
+    let entries = std.sys.Fs.list(folder) catch { std.sys.IoError { .. } => return }
+    for e in entries { if time_of(e.name) is .Some(at) && is_old(at, now) { remove_file(std.path.join(folder, e.name)) } }
+}
+
+priv fn remove_file(path: str) needs { std.sys.Fs } { std.sys.Fs.remove(path) catch { std.sys.IoError { .. } => return } }
+
+/// How many items are saved in `dir`.
+pub fn count(dir: str) -> u64 needs { std.sys.Fs } {
+    let entries = std.sys.Fs.list(std.path.join(dir, FOLDER)) catch { std.sys.IoError { .. } => return 0 }
+    entries.count { e => e.name.ends_with(ENDING) }
+}
+
+/// Does `chore` in the data folder `dir`. `false` if it did not work.
+pub fn carry_out(chore: Chore, dir: str) -> bool needs { std.sys.Fs } {
+    let folder = std.path.join(dir, FOLDER)
+    try {
+        match chore {
+            .Load => {}
+            .Write { name, text } => bloodcast.history.replace_file(folder, name, text)?
+            .Remove { name } => std.sys.Fs.remove(std.path.join(folder, name))?
+            .Clear => std.sys.Fs.remove_tree(folder)?
+            .SaveSettings { settings } => bloodcast.settings.save(settings, dir)?
+        }
+        true
+    } catch {
+        // Already gone is as good as removed.
+        std.sys.IoError { kind, .. } => kind is .NotFound && chore is .Remove { .. } | .Clear
+    }
+}

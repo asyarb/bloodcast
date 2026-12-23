@@ -1,0 +1,153 @@
+/// Checks the clipboard against a made-up one, so no test touches the real one.
+namespace bloodcast.recorder.tests
+
+/// What the made-up clipboard answers. A file, because a layer cannot be changed from outside.
+@derive(Copy, Eq, std.Json)
+priv struct Board { count: i64, access: i32, answer: i64, access_after: i32 }
+
+/// Before a test says otherwise.
+const NEW: Board = Board { count: 0, access: 2, answer: 0, access_after: 2 }
+
+const BOARD: str = "/board"
+/// One line for every call that looks at contents.
+const CALLS: str = "/calls"
+
+priv fn set(b: Board) needs { std.sys.Fs } fails { std.sys.IoError } { std.sys.write_text(BOARD, std.json.encode(b))? }
+
+priv fn board() -> Board needs { std.sys.Fs } {
+    try { std.json.decode<Board>(std.sys.Fs.read_text(BOARD)?)? } catch {
+        std.sys.IoError { .. } => NEW
+        std.Malformed { .. } => NEW
+        std.json.Bad { .. } => NEW
+    }
+}
+
+priv layer MadeUp: bloodcast.recorder.Contents needs { std.sys.Fs } {
+    fn count() -> i64 { board().count }
+    fn access() -> i32 { board().access }
+    fn skip() {}
+    fn read(mut out: [u8]) -> i64 {
+        let b = board()
+        let before = std.sys.Fs.read_text(CALLS) ?? ""
+        std.sys.write_text(CALLS, "${before}r") ?? ()
+        set(Board { access: b.access_after, ..b }) ?? ()
+        if b.answer > 0 { for i in 0..b.answer.to_u64() { out[i] = 'x' } }
+        b.answer
+    }
+}
+
+priv fn reads() -> u64 needs { std.sys.Fs } { (std.sys.Fs.read_text(CALLS) ?? "").len() }
+
+priv fn word(a: bloodcast.clipboard.Access) -> str {
+    match a {
+        .Unasked => "Unasked"
+        .Asks => "Asks"
+        .Allowed => "Allowed"
+        .Denied => "Denied"
+    }
+}
+
+/// The outcomes of one check, in short.
+priv fn check(mut w: bloodcast.recorder.Watching, signs: bloodcast.recorder.Signs) -> Vec<str> needs { std.sys.Clock, bloodcast.recorder.Contents } {
+    let text = std.bytes.Bytes.zeroed(bloodcast.clipboard.MAX_TEXT)
+    let out: Vec<str> = []
+    for o in w.check(mut text, signs) {
+        if o is .Copied { epoch, text, .. } { out.push("$epoch $text") }
+        if o is .Access { access } { out.push(word(access)) }
+    }
+    out
+}
+
+test "only what is copied after the start is read, and once" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, MadeUp } {
+        set(Board { count: 7, access: 2, answer: 3, access_after: 2 })?
+        let w = bloodcast.recorder.Watching.start(4)
+        let signs = bloodcast.recorder.Signs.new()
+        assert check(mut w, signs) == ["Allowed"]
+        assert check(mut w, signs).is_empty()
+        assert reads() == 0
+        set(Board { count: 8, access: 2, answer: 3, access_after: 2 })?
+        assert check(mut w, signs) == ["4 xxx"]
+        assert check(mut w, signs).is_empty()
+        assert reads() == 1
+    }
+}
+
+test "contents that have not arrived yet are tried again, and ones not worth keeping are not" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, MadeUp } {
+        let w = bloodcast.recorder.Watching.start(1)
+        let signs = bloodcast.recorder.Signs.new()
+        let _ = check(mut w, signs)
+        set(Board { count: 1, access: 2, answer: -1, access_after: 2 })?
+        assert check(mut w, signs).is_empty()
+        set(Board { count: 1, access: 2, answer: 2, access_after: 2 })?
+        assert check(mut w, signs) == ["1 xx"]
+        for answer in [0i64, -2] {
+            set(Board { count: 5 - answer, access: 2, answer, access_after: 2 })?
+            let before = reads()
+            assert check(mut w, signs).is_empty()
+            assert check(mut w, signs).is_empty()
+            assert reads() == before + 1
+        }
+    }
+}
+
+test "Bloodcast's own copies are not read" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, MadeUp } {
+        let w = bloodcast.recorder.Watching.start(1)
+        let signs = bloodcast.recorder.Signs.new()
+        let _ = check(mut w, signs)
+        set(Board { count: 1, access: 2, answer: 2, access_after: 2 })?
+        signs.own.store(bloodcast.recorder.COPYING, .Release)
+        assert check(mut w, signs).is_empty()
+        signs.own.store(1, .Release)
+        assert check(mut w, signs).is_empty()
+        assert reads() == 0
+        // The next copy is someone else's.
+        set(Board { count: 2, access: 2, answer: 2, access_after: 2 })?
+        assert check(mut w, signs) == ["1 xx"]
+    }
+}
+
+test "nothing is read while macOS denies it or asks each time, and what was copied then stays unread" {
+    for (access, name) in [(3i32, "Denied"), (1i32, "Asks")] {
+        provide { std.sys.MemFs, std.sys.Clock.Fixed, MadeUp } {
+            set(Board { count: 0, access, answer: 2, access_after: access })?
+            let w = bloodcast.recorder.Watching.start(1)
+            let signs = bloodcast.recorder.Signs.new()
+            assert check(mut w, signs) == [name.clone()]
+            set(Board { count: 1, access, answer: 2, access_after: access })?
+            assert check(mut w, signs).is_empty()
+            set(Board { count: 1, access: 2, answer: 2, access_after: 2 })?
+            assert check(mut w, signs) == ["Allowed"]
+            assert reads() == 0
+            set(Board { count: 2, access: 2, answer: 2, access_after: 2 })?
+            assert check(mut w, signs) == ["1 xx"]
+        }
+    }
+}
+
+test "the first read makes macOS ask, and the answer is reported at once" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, MadeUp } {
+        set(Board { count: 0, access: 0, answer: 0, access_after: 0 })?
+        let w = bloodcast.recorder.Watching.start(1)
+        let signs = bloodcast.recorder.Signs.new()
+        assert check(mut w, signs) == ["Unasked"]
+        set(Board { count: 1, access: 0, answer: 2, access_after: 1 })?
+        assert check(mut w, signs) == ["1 xx", "Asks"]
+    }
+}
+
+test "a refusal stops the reading even if macOS does not say so" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, MadeUp } {
+        set(Board { count: 0, access: 0, answer: -2, access_after: 0 })?
+        let w = bloodcast.recorder.Watching.start(1)
+        let signs = bloodcast.recorder.Signs.new()
+        assert check(mut w, signs) == ["Unasked"]
+        set(Board { count: 1, access: 0, answer: -2, access_after: 0 })?
+        assert check(mut w, signs) == ["Denied"]
+        set(Board { count: 2, access: 0, answer: -2, access_after: 0 })?
+        assert check(mut w, signs).is_empty()
+        assert reads() == 1
+    }
+}

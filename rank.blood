@@ -38,7 +38,7 @@ pub struct Score {
 /// an item.
 pub fn score(found: Match, known: bloodcast.history.Standing, kind: bloodcast.model.ItemKind) -> Score {
     let level = match kind {
-        .App => level(found.tier, true)
+        .App | .Clipboard => level(found.tier, true)
         .Emoji | .Symbol => if found.tier is .Exact { 5 } else { 2 }
         _ => level(found.tier, known.habit > 0)
     }

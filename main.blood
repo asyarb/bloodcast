@@ -6,6 +6,8 @@ enum Win { Panel }
 
 /// Virtual key code for Space.
 const KEY_SPACE: u32 = 49
+/// The one for V.
+const KEY_V: u32 = 9
 
 /// How long to wait for unfinished launches when quitting.
 const QUIT_LIMIT_S: i64 = 3
@@ -31,7 +33,7 @@ fn draw(_w: Win, s: bloodcast.model.State, mut v: ui.View<bloodcast.model.Msg>) 
 /// `1` if the wake-up pipe, signals or the shortcut are unavailable, `2` if the window is, `3` if the app could not be
 /// kept out of the Dock.
 pub fn main() -> u8 {
-    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.tasks.PoolTasks, ui.WindowHost, bloodcast.mac.Shim, bloodcast.mac.Names, bloodcast.mac.Disk } {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.tasks.PoolTasks, ui.WindowHost, bloodcast.mac.Shim, bloodcast.mac.Names, bloodcast.mac.Disk, bloodcast.mac.Clipboard, bloodcast.recorder.General } {
         if bloodcast.mac.Shim.start_as_accessory() != 1 { return 3 }
         let ends = std.sys.PipePair { read: -1, write: -1 }
         let _ = std.sys.ProcSys.pipe(mut ends) catch { std.os.Errno { .. } => return 1 }
@@ -43,6 +45,9 @@ pub fn main() -> u8 {
         let store = std.sync.Mutex.new(bloodcast.worker.Store { dir: dir.clone() })
         let jobs = std.sync.Channel.new<bloodcast.worker.Job>(0)
         let results = std.sync.Channel.new<bloodcast.worker.Outcome>(0)
+        let chores = std.sync.Channel.new<bloodcast.clipboard.Chore>(0)
+        let orders = std.sync.Channel.new<bloodcast.recorder.Order>(0)
+        let signs = bloodcast.recorder.Signs.new()
         let code: u8 = 0
         scope {
             let watcher = fork { bloodcast.worker.watch_apps(results, wake_out, home) }
@@ -50,24 +55,36 @@ pub fn main() -> u8 {
             // Two, so that one slow launch does not hold up the next.
             let first = fork { bloodcast.worker.run(jobs, results, wake_out, home, store) }
             let second = fork { bloodcast.worker.run(jobs, results, wake_out, home, store) }
-            code = run_ui(jobs, results, wake_in, signals)
+            let recorder = fork { bloodcast.recorder.watch(orders, results, wake_out, signs) }
+            let keeper = fork { bloodcast.recorder.keep(chores, results, wake_out, dir, signs) }
+            let s = bloodcast.model.State {
+                dark: bloodcast.mac.Shim.is_dark() == 1
+                emoji: bloodcast.emoji.Table.standard()
+                folder: bloodcast.apps.describe_folder(dir, home)
+            }
+            code = run_ui(mut s, jobs, results, chores, orders, signs, wake_in, signals)
             // The workers finish what was already asked of them, so a pick made just before quitting is saved,
             // but a launch that hangs does not keep the app alive.
             std.sync.Channel.close(jobs)
+            std.sync.Channel.close(chores)
             let limit = fork {
                 std.sys.Clock.sleep(std.time.seconds(QUIT_LIMIT_S))
                 std.sys.Process.exit(code)
             }
             std.tasks.Task.join_ok(move first)
             std.tasks.Task.join_ok(move second)
-            // The watchers sleep until a folder changes, so waiting for them could take forever.
+            std.tasks.Task.join_ok(move keeper)
+            // The watchers sleep until something changes, so waiting for them could take forever.
             std.sys.Process.exit(code)
             std.tasks.Task.join_ok(move limit)
             std.tasks.Task.join_ok(move watcher)
             std.tasks.Task.join_ok(move indexer)
+            std.tasks.Task.join_ok(move recorder)
         }
         std.sync.Channel.release(move jobs)
         std.sync.Channel.release(move results)
+        std.sync.Channel.release(move chores)
+        std.sync.Channel.release(move orders)
         let _ = std.sync.Mutex.into_inner(move store)
         std.os.close_quiet(move wake_in)
         std.os.close_quiet(move wake_out)
@@ -77,16 +94,22 @@ pub fn main() -> u8 {
 }
 
 fn run_ui(
+    mut s: bloodcast.model.State,
     jobs: std.sync.Channel<bloodcast.worker.Job>,
     results: std.sync.Channel<bloodcast.worker.Outcome>,
+    chores: std.sync.Channel<bloodcast.clipboard.Chore>,
+    orders: std.sync.Channel<bloodcast.recorder.Order>,
+    signs: bloodcast.recorder.Signs,
     wake: std.os.Fd,
     signals: std.sys.SignalWatcher,
-) -> u8 needs { ui.WindowHost, bloodcast.mac.Shim, std.os.Libc, std.sys.Clock, std.sys.Signals } {
+) -> u8 needs { ui.WindowHost, bloodcast.mac.Shim, bloodcast.mac.Clipboard, std.os.Libc, std.sys.Clock, std.sys.Signals } {
     let r = ui.app.Runner.open<Win, bloodcast.model.Msg>()
     defer r.close()
     let _ = jobs.send(.LoadHistory)
-    let s = bloodcast.model.State { dark: bloodcast.mac.Shim.is_dark() == 1, emoji: bloodcast.emoji.Table.standard() }
     let started = false
+    let shown = false
+    let recording: Option<u64> = .None
+    let claimed = false
     while r.next(mut s, { s, mut sh =>
         sh.window_with(.Panel, "Bloodcast", panel_spec(s))
         sh.on_change { info => .Focus { focused: info.focused } }
@@ -107,7 +130,17 @@ fn run_ui(
             collect(results, mut s)
             r.invalidate(.Panel)
         }
-        hand_over(jobs, mut r, mut s)
+        if shown && s.phase is .Hidden { signs.hidden_at.store(std.sys.Clock.now(), .Release) }
+        shown = !(s.phase is .Hidden)
+        hand_over(jobs, chores, signs, mut r, mut s)
+        if s.recording() != recording {
+            recording = s.recording()
+            let _ = orders.send(if recording is .Some(epoch) { .Watch { epoch } } else { .Stop })
+        }
+        if s.settings.clipboard != claimed {
+            claimed = s.settings.clipboard
+            claim_clips_shortcut(mut r, claimed)
+        }
         if s.phase is .Opening {
             let dark = bloodcast.mac.Shim.is_dark() == 1
             if dark != s.dark {
@@ -120,33 +153,62 @@ fn run_ui(
             let _ = jobs.send(.ScanApps)
         }
     }
-    hand_over(jobs, mut r, mut s)
+    hand_over(jobs, chores, signs, mut r, mut s)
     0
 }
 
-/// Does what the user asked for: copies here, because the clipboard belongs to the window's thread, and gives the rest
-/// to the workers. A copy is learned from here too. A result from a worker would come within milliseconds, and a panel
-/// drawn that soon after hiding takes a second to open again; see "Drawing while hidden" in docs/PLATFORM.md.
+/// Does what the user asked for, and passes on what the clipboard history has to save. Copies here, because the clipboard
+/// belongs to the window's thread, and gives the rest to the workers. A copy is learned from here too. A result from a
+/// worker would come within milliseconds, and a panel drawn that soon after hiding takes a second to open again; see
+/// "Drawing while hidden" in docs/PLATFORM.md.
 fn hand_over(
     jobs: std.sync.Channel<bloodcast.worker.Job>,
+    chores: std.sync.Channel<bloodcast.clipboard.Chore>,
+    signs: bloodcast.recorder.Signs,
     mut r: ui.app.Runner<Win, bloodcast.model.Msg>,
     mut s: bloodcast.model.State,
-) needs { ui.WindowHost, std.sys.Clock } {
+) needs { ui.WindowHost, std.sys.Clock, bloodcast.mac.Clipboard } {
     for request in std.mem.replace(mut s.requests, []) {
         if request.item.kind is .Emoji | .Symbol {
-            let copied = false
-            let _ = r.with_window(.Panel) { mut w => copied = w.clipboard_write(request.item.path) }
-            if copied {
-                let pick = bloodcast.history.Pick { query: request.query.clone(), id: request.item.path.clone(), at: bloodcast.worker.now() }
-                s.learn(pick)
-                let _ = jobs.send(.Save { pick })
-            } else {
+            if copy(request.item.path, signs, mut r) { learn(request, jobs, mut s) } else {
                 s.report("Could not copy ${request.item.name}.")
             }
             continue
         }
+        if request.item.kind is .Clip {
+            // The history is private: nothing about it is learned, and a message never says which item it was.
+            let text = if s.clips.find(request.item.path) is .Some(i) { s.clips.items[i].text.clone() } else { "" }
+            if !text.is_empty() && copy(text, signs, mut r) {
+                s.chores.append_move(s.clips.add(text, bloodcast.recorder.now_ms()))
+            } else {
+                s.report("Could not copy this item.")
+            }
+            continue
+        }
+        if request.item.kind is .Clipboard {
+            learn(request, jobs, mut s)
+            continue
+        }
         let _ = jobs.send(.Perform { action: request.action, item: request.item.clone(), query: request.query.clone() })
     }
+    for chore in move std.mem.replace(mut s.chores, []) { let _ = chores.send(move chore) }
+}
+
+/// Learns from a request that the main loop has carried out itself.
+fn learn(request: bloodcast.model.Request, jobs: std.sync.Channel<bloodcast.worker.Job>, mut s: bloodcast.model.State) needs { std.sys.Clock } {
+    let pick = bloodcast.history.Pick { query: request.query.clone(), id: request.item.path.clone(), at: bloodcast.worker.now() }
+    s.learn(pick)
+    let _ = jobs.send(.Save { pick })
+}
+
+/// Copies `text`, and marks the copy as Bloodcast's own, so that the clipboard history does not read it back. `false` if
+/// macOS refuses.
+fn copy(text: str, signs: bloodcast.recorder.Signs, mut r: ui.app.Runner<Win, bloodcast.model.Msg>) -> bool needs { ui.WindowHost, bloodcast.mac.Clipboard } {
+    let copied = false
+    signs.own.store(bloodcast.recorder.COPYING, .Release)
+    let _ = r.with_window(.Panel) { mut w => copied = w.clipboard_write(text) }
+    signs.own.store(bloodcast.mac.Clipboard.count(), .Release)
+    copied
 }
 
 /// Puts the system's glass behind the panel. The tint keeps text readable over any wallpaper.
@@ -168,6 +230,18 @@ fn claim_shortcut(mut r: ui.app.Runner<Win, bloodcast.model.Msg>) -> bool needs 
         ok = w.register_hotkey(bloodcast.view.TOGGLE_HOTKEY, KEY_SPACE, ui.Mods { opt: true })
     }
     ok
+}
+
+/// Claims Cmd+Shift+V, or gives it back: other apps cannot use it for anything while Bloodcast has it. Without it the
+/// history still opens by name.
+fn claim_clips_shortcut(mut r: ui.app.Runner<Win, bloodcast.model.Msg>, wanted: bool) needs { ui.WindowHost } {
+    let _ = r.with_window(.Panel) { mut w =>
+        let _ = if wanted {
+            w.register_hotkey(bloodcast.view.CLIPS_HOTKEY, KEY_V, ui.Mods { cmd: true, shift: true })
+        } else {
+            w.unregister_hotkey(bloodcast.view.CLIPS_HOTKEY)
+        }
+    }
 }
 
 /// Puts the panel on the display with the pointer.
@@ -198,6 +272,11 @@ fn collect(results: std.sync.Channel<bloodcast.worker.Outcome>, mut s: bloodcast
             .Ok(.History { history }) => s.set_history(move history)
             .Ok(.Picked { pick }) => s.learn(pick)
             .Ok(.Failed { message }) => s.report(message)
+            .Ok(.Settings { settings, saved }) => s.set_settings(settings, saved)
+            .Ok(.Clips { clips }) => s.set_clips(move clips)
+            .Ok(.Copied { epoch, text, at }) => s.copied(epoch, text, at)
+            .Ok(.Access { access }) => s.set_access(access)
+            .Ok(.Saving { works }) => s.saving = works
             .Err(_) => return
         }
     }

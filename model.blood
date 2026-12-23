@@ -2,7 +2,20 @@
 namespace bloodcast.model
 
 @derive(Copy, Eq, Show)
-pub enum ItemKind { App, Folder, File, Emoji, Symbol, Web }
+pub enum ItemKind {
+    App
+    Folder
+    File
+    Emoji
+    Symbol
+    Web
+    /// Opens the clipboard history. Found among the apps.
+    Clipboard
+    /// A copied text. Only ever in the clipboard history's own list.
+    Clip
+    /// A line of the pages about the clipboard history that does something.
+    Choice
+}
 
 /// Something the user can find and act on.
 @derive(Eq, Show)
@@ -10,8 +23,8 @@ pub struct Item {
     pub kind: ItemKind
     /// Shown, and matched against the query.
     pub name: str
-    /// What is acted on: the absolute path to open, the characters to copy, or the web address. Unique, so it also
-    /// identifies the item, in history too.
+    /// What is acted on: the absolute path to open, the characters to copy, the web address, or for a clip its name.
+    /// Unique, so it also identifies the item, in history too.
     pub path: str
     /// Quiet text beside the name, to tell two items with the same name apart.
     pub detail: str
@@ -19,7 +32,7 @@ pub struct Item {
 
 @derive(Copy, Eq, Show)
 pub enum Action {
-    /// What the item is for: opening it, copying an emoji or symbol, or searching the web.
+    /// What the item is for: opening it, copying an emoji, symbol or clip, or searching the web.
     Open
     /// Shows it in Finder. Only for apps, files and folders.
     Reveal
@@ -28,10 +41,29 @@ pub enum Action {
 /// Something the user asked for. `query` is what had been typed, for history to learn from.
 pub struct Request { pub action: Action, pub item: Item, pub query: str }
 
+/// What the panel shows below the text field.
+@derive(Copy, Eq, Show)
+pub enum Page {
+    /// The ordinary search.
+    Search
+    /// The clipboard history.
+    Clips
+    /// What the clipboard history is, and turning it on. Shown in place of the list while it is off.
+    About
+    /// Clearing the clipboard history and turning it off.
+    Options
+}
+
 pub enum Msg {
     /// The global shortcut.
     Toggle
-    /// Esc: clears the text, or hides the panel if there is none.
+    /// The global shortcut for the clipboard history.
+    ToggleClips
+    /// Goes to the page for clearing the clipboard history and turning it off.
+    ShowOptions
+    /// Deletes the selected clip.
+    Delete
+    /// Esc: clears the text, goes back from the options, or hides the panel.
     Dismiss
     /// Whether the panel has the keyboard. Also sent when only its size changed.
     Focus { focused: bool }
@@ -82,6 +114,22 @@ pub struct State {
     pub remembers: bool = false
     /// The time that habits are judged at, in seconds since 1970. Set by the main loop at each opening.
     pub now: u64 = 0
+    pub page: Page = .Search
+    pub settings: bloodcast.settings.Settings = bloodcast.settings.Settings {}
+    pub clips: bloodcast.clipboard.Clips = bloodcast.clipboard.Clips {}
+    /// False until the saved clips have been loaded. Nothing is recorded before.
+    pub clips_loaded: bool = false
+    /// Goes up when copies that may still be on their way must no longer be recorded.
+    pub epoch: u64 = 0
+    /// How many clips are saved while the clipboard history is off.
+    pub saved: u64 = 0
+    pub access: bloodcast.clipboard.Access = .Allowed
+    /// Whether the last copy could be saved.
+    pub saving: bool = true
+    /// Where the clips are saved, as the user would write it.
+    pub folder: str = ""
+    /// Work for the thread that keeps the clips and the settings.
+    pub chores: Vec<bloodcast.clipboard.Chore> = []
     /// What the list shows: matches, or the most-used items while nothing is typed.
     pub results: Vec<Item> = []
     /// Past the end of `results` if nothing is selected.
@@ -108,6 +156,11 @@ pub const ROW_H: f32 = 46.0
 pub const LIST_PAD: f32 = 8.0
 /// Height of a line of text shown in place of, or above, the list.
 pub const MESSAGE_H: f32 = 44.0
+/// Height of one line of an explanation, and the space below the last.
+pub const LINE_H: f32 = 22.0
+pub const LINES_PAD: f32 = 8.0
+/// Height of the line below the clipboard history that says which keys work there.
+pub const FOOTER_H: f32 = 32.0
 const MAX_ROWS: u64 = 8
 /// How far down the display the panel's top edge sits.
 const TOP_FRACTION: f32 = 0.22
@@ -115,12 +168,25 @@ const TOP_FRACTION: f32 = 0.22
 pub fn State.update(mut s: State, move msg: Msg) {
     match move msg {
         .Toggle => if s.phase is .Hidden { s.open("") } else { s.phase = .Hidden }
-        .Dismiss => if s.query.is_empty() { s.phase = .Hidden } else { s.set_query("") }
+        .ToggleClips => if s.phase is .Hidden {
+            s.open("")
+            s.show_clips()
+        } else if s.page is .Search { s.show_clips() } else { s.phase = .Hidden }
+        .ShowOptions => if s.page is .Clips { s.show(.Options) }
+        .Delete => s.delete_selected()
+        .Dismiss => if !s.query.is_empty() { s.set_query("") } else if s.page is .Options { s.show(.Clips) } else { s.phase = .Hidden }
         .Focus { focused } => {
             if s.focused && !focused && s.phase is .Open { s.phase = .Hidden }
             s.focused = focused
         }
-        .Edit { text } => s.set_query(text)
+        .Edit { text } => {
+            // These two pages have nothing to search, so typing leaves them.
+            if !text.is_empty() {
+                if s.page is .About { s.page = .Search }
+                if s.page is .Options { s.page = .Clips }
+            }
+            s.set_query(text)
+        }
         .Up => if s.selected > 0 { s.select(s.selected - 1) }
         .Down => s.select(s.selected + 1)
         .Act { action } => s.act(action)
@@ -138,6 +204,7 @@ pub fn State.update(mut s: State, move msg: Msg) {
 
 /// Starts opening with an empty query. `notice` explains why the panel opened by itself, if it did.
 fn State.open(mut s: State, notice: str) {
+    s.page = .Search
     s.set_query("")
     s.notice = notice.clone()
     s.focused = false
@@ -204,12 +271,23 @@ fn State.set_query(mut s: State, text: str) {
 }
 
 fn State.search(mut s: State) {
+    s.selected = 0
+    s.scroll = 0.0
+    match s.page {
+        .Search => {}
+        .Clips => {
+            s.results = s.list_clips()
+            return
+        }
+        .About | .Options => {
+            s.results = s.choices()
+            return
+        }
+    }
     s.results = bloodcast.search.run(mut s.matcher, s.query, s.apps, s.files, s.emoji, s.history, s.now)
     // Before everything has been looked through, the web could come first only because the right result is not there yet.
     let ordinary = !s.query.trim().is_empty() && !s.wants_emoji()
     if ordinary && s.is_ready() { s.results.push(s.engine.item(s.query)) }
-    s.selected = 0
-    s.scroll = 0.0
 }
 
 fn State.is_ready(s: State) -> bool { s.loaded && s.indexed }
@@ -234,8 +312,18 @@ fn State.scroll_to(mut s: State, y: f32) {
 /// Queues `action` on the selected result and hides the panel. Does nothing without one, or if it cannot be done.
 fn State.act(mut s: State, action: Action) {
     if s.selected >= s.results.len() { return }
-    if action is .Reveal && s.results[s.selected].kind is .Emoji | .Symbol | .Web { return }
-    s.requests.push(Request { action, item: s.results[s.selected].clone(), query: s.query.clone() })
+    let item = s.results[s.selected].clone()
+    if action is .Reveal && !(item.kind is .App | .Folder | .File) { return }
+    if item.kind is .Choice {
+        s.choose(item.path)
+        return
+    }
+    let opens_clips = item.kind is .Clipboard
+    s.requests.push(Request { action, item, query: s.query.clone() })
+    if opens_clips {
+        s.show_clips()
+        return
+    }
     s.phase = .Hidden
 }
 
@@ -244,6 +332,10 @@ pub fn State.list_height(s: State) -> f32 { std.num.min(s.results.len(), MAX_ROW
 /// What to say instead of results, or `""` when there are some or they are about to appear.
 pub fn State.placeholder(s: State) -> str {
     if !s.results.is_empty() { return "" }
+    if s.page is .Clips {
+        if !s.clips_loaded { return "" }
+        return if s.clips.items.is_empty() { "What you copy from now on will appear here" } else { "No copied text contains this" }
+    }
     if s.query.trim().is_empty() {
         return if s.loaded && s.remembers { "What you use will appear here" } else { "" }
     }
@@ -256,7 +348,10 @@ pub fn State.height(s: State) -> f32 {
     let h = FIELD_H
     if !s.notice.is_empty() { h += MESSAGE_H }
     if !s.placeholder().is_empty() { h += MESSAGE_H }
+    let lines = s.lines().len()
+    if lines > 0 { h += lines.to_f32() * LINE_H + LINES_PAD }
     if !s.results.is_empty() { h += s.list_height() + 2.0 * LIST_PAD }
+    if !s.footer().is_empty() { h += FOOTER_H }
     h
 }
 
@@ -267,6 +362,164 @@ pub fn State.origin(s: State) -> ui.app.Point { ui.app.Point.new(s.left, s.top -
 pub fn State.place(mut s: State, x: f32, y: f32, w: f32, h: f32) {
     s.left = x + (w - PANEL_W) / 2.0
     s.top = y + h * (1.0 - TOP_FRACTION)
+    s.chores.append_move(s.clips.expire(s.now * 1000))
     s.search()
     s.phase = .Open
+}
+
+/// The result that opens the clipboard history.
+pub fn clipboard_item() -> Item { Item { kind: .Clipboard, name: "Clipboard", path: "bloodcast:clipboard", detail: "What you copied" } }
+
+/// The clips to copy from now on carry this number; `.None` while nothing is to be recorded.
+pub fn State.recording(s: State) -> Option<u64> { if s.settings.clipboard && s.clips_loaded { .Some(s.epoch) } else { .None } }
+
+/// Takes the settings that were saved by earlier runs. `saved` is how many clips there are.
+pub fn State.set_settings(mut s: State, settings: bloodcast.settings.Settings, saved: u64) {
+    s.settings = settings
+    s.saved = saved
+    if settings.clipboard { s.chores.push(.Load) }
+}
+
+/// Takes the saved clips, and starts recording.
+pub fn State.set_clips(mut s: State, move clips: bloodcast.clipboard.Clips) {
+    // Turned off again before they arrived.
+    if !s.settings.clipboard { return }
+    s.clips = clips
+    s.clips_loaded = true
+    s.epoch += 1
+    if s.page is .Clips { s.refresh() }
+}
+
+/// Records a text that was copied in another app, unless it was copied before the history was cleared or turned off.
+pub fn State.copied(mut s: State, epoch: u64, text: str, at: u64) {
+    if s.recording() != .Some(epoch) { return }
+    s.chores.append_move(s.clips.add(text, at))
+    // A hidden panel searches again when it opens.
+    if s.page is .Clips && s.phase is .Open { s.refresh() }
+}
+
+/// Takes note of what macOS allows. If its question has just been answered in a way that stops the recording, the panel
+/// opens to say so, because the user has every reason to believe that it works now.
+pub fn State.set_access(mut s: State, access: bloodcast.clipboard.Access) {
+    let answered = s.access is .Unasked
+    s.access = access
+    if answered && !access.may_read() && s.settings.clipboard && s.phase is .Hidden {
+        s.open("")
+        s.show_clips()
+    }
+}
+
+/// Goes to the clipboard history, or to what it is while it is off.
+fn State.show_clips(mut s: State) { s.show(if s.settings.clipboard { .Clips } else { .About }) }
+
+fn State.show(mut s: State, page: Page) {
+    s.page = page
+    s.set_query("")
+}
+
+fn State.delete_selected(mut s: State) {
+    if !(s.page is .Clips) || s.selected >= s.results.len() { return }
+    let index = s.selected
+    let scroll = s.scroll
+    s.chores.append_move(s.clips.remove(s.results[index].path))
+    s.search()
+    s.scroll_to(scroll)
+    s.select(index)
+}
+
+priv fn State.list_clips(s: State) -> Vec<Item> {
+    let now = s.now * 1000
+    let out: Vec<Item> = []
+    for i in s.clips.search(s.query) {
+        let c = s.clips.items[i]
+        out.push(Item { kind: .Clip, name: c.preview.clone(), path: c.name(), detail: bloodcast.clipboard.ago(c.at, now) })
+    }
+    out
+}
+
+const TURN_ON: str = "turn on"
+const CANCEL: str = "cancel"
+const CLEAR: str = "clear"
+const TURN_OFF: str = "turn off"
+const TURN_OFF_AND_CLEAR: str = "turn off and clear"
+
+/// What can be done on the pages about the clipboard history. The first is selected, and does nothing, so pressing Enter
+/// once too often neither starts recording nor deletes anything.
+priv fn State.choices(s: State) -> Vec<Item> {
+    let saved = if s.settings.clipboard { s.clips.items.len() } else { s.saved }
+    let items = if saved == 1 { "1 saved item" } else { "all $saved saved items" }
+    if s.page is .About {
+        let out: Vec<Item> = [choice(CANCEL, "Leave it off"), choice(TURN_ON, "Turn on clipboard history")]
+        if saved > 0 { out.push(choice(CLEAR, "Delete $items")) }
+        return out
+    }
+    let out: Vec<Item> = [choice(CANCEL, "Go back")]
+    if saved > 0 { out.push(choice(CLEAR, "Delete $items")) }
+    out.push(choice(TURN_OFF, if saved > 0 { "Turn off, and keep what is saved" } else { "Turn off clipboard history" }))
+    if saved > 0 { out.push(choice(TURN_OFF_AND_CLEAR, "Turn off, and delete $items")) }
+    out
+}
+
+priv fn choice(path: str, name: str) -> Item { Item { kind: .Choice, name: name.clone(), path: path.clone(), detail: "" } }
+
+priv fn State.choose(mut s: State, what: str) {
+    let clear = what == CLEAR || what == TURN_OFF_AND_CLEAR
+    if clear {
+        s.clips = bloodcast.clipboard.Clips {}
+        s.saved = 0
+        s.epoch += 1
+        s.chores.push(.Clear)
+    }
+    if what == TURN_ON {
+        s.settings.clipboard = true
+        s.chores.push(.SaveSettings { settings: s.settings })
+        s.chores.push(.Load)
+    }
+    if what == TURN_OFF || what == TURN_OFF_AND_CLEAR {
+        s.settings.clipboard = false
+        s.saved = s.clips.items.len()
+        s.clips = bloodcast.clipboard.Clips {}
+        s.clips_loaded = false
+        s.epoch += 1
+        s.chores.push(.SaveSettings { settings: s.settings })
+    }
+    if what == CANCEL && s.page is .About { s.show(.Search) } else { s.show_clips() }
+}
+
+/// The name macOS gives to the place where reading the clipboard is allowed.
+const WHERE: str = "System Settings > Privacy & Security > Paste from Other Apps"
+
+/// Sentences to show above the list, one a line.
+pub fn State.lines(s: State) -> Vec<str> {
+    if s.page is .About {
+        return [
+            "Keeps the text and links you copy in any app, so that you can copy them again later."
+            "The last 500 items, for 30 days, up to 100 KB each. No pictures and no files."
+            "Saved only on this Mac, in ${s.folder}."
+            "Not encrypted: other programs you run could read it. Other users of this Mac cannot."
+            "Passwords are left out if the app marks them, as many password managers do. Others are kept."
+            "macOS may ask for permission the next time you copy something. If so, allow it, and then turn on"
+            "Bloodcast in $WHERE."
+            "Cmd+Shift+V then opens the list in every app. Some apps use it to paste without formatting."
+        ]
+    }
+    if !(s.page is .Clips) || !s.clips_loaded { return [] }
+    let lines: Vec<str> = match s.access {
+        .Allowed => []
+        .Unasked => ["The next time you copy something, macOS asks for permission. Allow it, and then also turn on", "Bloodcast in $WHERE."]
+        .Asks => ["Nothing new is recorded, because macOS would ask about every copy. To record, turn on", "Bloodcast in $WHERE."]
+        .Denied => ["Nothing new is recorded, because macOS does not allow it. To record, turn on", "Bloodcast in $WHERE."]
+    }
+    if !s.saving { lines.push("The last copy could not be saved to the disk. It will be gone when Bloodcast quits.") }
+    lines
+}
+
+/// Whether `lines` is about something that is wrong.
+pub fn State.lines_warn(s: State) -> bool { s.page is .Clips && (!s.saving || !s.access.may_read()) }
+
+/// Which keys work in the clipboard history, or `""` elsewhere.
+pub fn State.footer(s: State) -> str {
+    if !(s.page is .Clips) || !s.clips_loaded { return "" }
+    let options = if s.clips.items.is_empty() { "⇧⌘⌫  Turn off…" } else { "⇧⌘⌫  Delete all or turn off…" }
+    if s.results.is_empty() { options } else { "⌘⌫  Delete          $options" }
 }

@@ -1,0 +1,33 @@
+namespace bloodcast.settings.tests
+
+const DIR: str = "/data/Bloodcast"
+
+test "clipboard history is off until it is turned on, and the choice is kept" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null } {
+        assert !bloodcast.settings.load(DIR).clipboard
+        assert !std.sys.Fs.exists(DIR)?
+        bloodcast.settings.save(bloodcast.settings.Settings { clipboard: true }, DIR)?
+        assert bloodcast.settings.load(DIR).clipboard
+    }
+}
+
+test "a file from an older or newer Bloodcast still loads" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null } {
+        std.sys.Fs.make_dir_all(DIR)?
+        std.sys.write_text("$DIR/settings.json", "{\"version\":1}")?
+        assert bloodcast.settings.load(DIR) == bloodcast.settings.Settings {}
+        std.sys.write_text("$DIR/settings.json", "{\"version\":1,\"engine\":\"Kagi\",\"clipboard\":true}")?
+        assert bloodcast.settings.load(DIR).clipboard
+    }
+}
+
+test "a damaged file is set aside, and the history is then off" {
+    for text in ["", "{", "[]", "{\"clipboard\":true}", "{\"version\":2,\"clipboard\":true}", "{\"version\":1,\"clipboard\":\"yes\"}"] {
+        provide { std.sys.MemFs, std.sys.Stdio.Null } {
+            std.sys.Fs.make_dir_all(DIR)?
+            std.sys.write_text("$DIR/settings.json", text)?
+            assert bloodcast.settings.load(DIR) == bloodcast.settings.Settings {}
+            assert std.sys.Fs.read_text("$DIR/settings.damaged.json")? == text
+        }
+    }
+}

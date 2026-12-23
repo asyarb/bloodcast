@@ -225,23 +225,24 @@ pub fn load(dir: str) -> History needs { std.sys.Fs, std.sys.Stdio } {
         decode(bytes)?
     } catch {
         std.sys.IoError { kind, .. } => {
-            if !(kind is .NotFound) { set_aside(dir) }
+            if !(kind is .NotFound) { set_aside(dir, FILE, DAMAGED) }
             History {}
         }
         std.json.Bad { .. } => {
-            set_aside(dir)
+            set_aside(dir, FILE, DAMAGED)
             History {}
         }
         Damaged {} => {
-            set_aside(dir)
+            set_aside(dir, FILE, DAMAGED)
             History {}
         }
     }
 }
 
-priv fn set_aside(dir: str) needs { std.sys.Fs, std.sys.Stdio } {
-    std.sys.Fs.rename(std.path.join(dir, FILE), std.path.join(dir, DAMAGED)) catch {
-        std.sys.IoError { path, .. } => std.sys.Stdio.eprintln("bloodcast: could not set aside the damaged history at $path")
+/// Moves the data file `name` out of the way, to `aside`.
+pub fn set_aside(dir: str, name: str, aside: str) needs { std.sys.Fs, std.sys.Stdio } {
+    std.sys.Fs.rename(std.path.join(dir, name), std.path.join(dir, aside)) catch {
+        std.sys.IoError { path, .. } => std.sys.Stdio.eprintln("bloodcast: could not set aside the damaged file at $path")
     }
 }
 
