@@ -1,6 +1,7 @@
 # Plan: updating Bloodcast from within
 
-**Status: a plan, waiting for approval. Nothing here is built.** Written on 22 December 2026 for version 0.1.0.
+**Status: approved, with the suggested answer to each question. Nothing here is built yet.** Written in December 2026 for
+version 0.1.0.
 
 ## Recommendation
 
@@ -26,9 +27,9 @@ as its README and release notes already say. What later updates rely on, and wha
    [only applies to later releases](https://docs.github.com/en/code-security/how-tos/secure-your-supply-chain/establish-provenance-and-integrity/preventing-changes-to-your-releases),
    and files must be attached while the release is still a draft.
 
-## Questions for you
+## Decisions
 
-| | Question | Suggested answer |
+| | Question | Decision |
 |---|---|---|
 | 1 | Our own updater, or Sparkle? | **Our own.** Sparkle is more proven, but does not suit how Bloodcast is built. See [Approach](#approach) |
 | 2 | Should Bloodcast look for updates by itself? | **Ask first.** No request is made until you choose. **Check Now** always works |
