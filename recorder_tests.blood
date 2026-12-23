@@ -151,3 +151,17 @@ test "a refusal stops the reading even if macOS does not say so" {
         assert reads() == 1
     }
 }
+
+test "a copy made before the permission is known is read once it is" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, MadeUp } {
+        set(Board { count: 0, access: -1, answer: 2, access_after: 2 })?
+        let w = bloodcast.recorder.Watching.start(1)
+        let signs = bloodcast.recorder.Signs.new()
+        assert check(mut w, signs).is_empty()
+        set(Board { count: 1, access: -1, answer: 2, access_after: 2 })?
+        assert check(mut w, signs).is_empty()
+        assert reads() == 0
+        set(Board { count: 1, access: 2, answer: 2, access_after: 2 })?
+        assert check(mut w, signs) == ["Allowed", "1 xx"]
+    }
+}

@@ -210,6 +210,12 @@ Seen in the running test build, with another program doing the copying:
 - **So the bundle and its signature make no difference to the state before anyone has answered.** Whether an answer
   survives a rebuild, and which name System Settings lists for a program started from a terminal, is unknown, because
   answering the prompt is left to the user.
+- **While that switch is on, only the main thread may read `accessBehavior`.** AppKit then waits for another process, about
+  87 ms the first time, and ends the program if that happens on another thread. Without the switch it returns at once on
+  any thread, so the crash stayed hidden until the switch was used. The recorder therefore gets the state that the main
+  thread saw last, and never waits for it. This raised the idle CPU use with the history on from 0.015% to 0.021%,
+  measured side by side. Reading contents does not wait in that way: a read off the main thread worked with the switch
+  on, though only on a private pasteboard, for which macOS does not ask.
 - Bloodcast compares the state twice a second, but whether macOS updates it in a running program is untested. If not, a
   restart is needed after changing it in System Settings.
 
@@ -287,6 +293,8 @@ by itself, at milestone 6. That case is untested.
   `insertText:`, as macOS does. A test build can swap `NSPasteboard.generalPasteboard` for a private one, and define
   `RegisterEventHotKey` itself so as not to share the shortcut with a running copy. For the clipboard history it must also
   define `PasteboardCreate`, or the recorder would read the real clipboard. Make it refuse to start without a private one.
+  Do not replace `accessBehavior` in every run: a private pasteboard does not take the path that asks macOS, so also test
+  with the real pasteboard's state, which says nothing about its contents.
 - **Changing the index:** the worker and the main loop each hold a copy. Send an `index.Change` and apply it to both;
   an entry's number is its position, so the copies must stay identical.
 - **The index file** is tied to the rules and the home folder, and is made again if either changes, so new settings for
