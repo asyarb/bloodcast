@@ -47,19 +47,13 @@ Hot red and crimson come from the Blood website. The mark is original and is not
 - The `.icns` has them baked in, with the icon body at 824 of 1024 px and a clear margin around it.
 - At 16 px the body is 14 px instead of 13, so the drop stays visible.
 
-## Packaging the app later
+## In the app
 
-Nothing here is wired into the app yet. For `Bloodcast.app`:
+[`build-app.sh`](../build-app.sh) puts two versions into `Bloodcast.app`:
 
-1. Copy `Bloodcast.icns` to `Contents/Resources/` and set `CFBundleIconFile` to `Bloodcast`. This alone is
-   enough for a correct icon, but it does not change in dark, clear or tinted mode.
-2. For those modes, also compile the layered icon, copy `Assets.car` to `Contents/Resources/` and set
-   `CFBundleIconName` to `Bloodcast`. Pass absolute paths: `actool` can resolve relative ones from the
-   wrong folder.
+- `Bloodcast.icns`, which is enough for a correct icon, but looks the same in dark, clear and tinted mode.
+- `Assets.car`, compiled from `Bloodcast.icon` with Xcode's `actool`, for those modes. `actool` needs absolute paths, and also
+  writes a small `Bloodcast.icns` of its own, which is not used.
 
-   ```bash
-   mkdir -p /tmp/bloodcast-icon && xcrun actool "$PWD/assets/icon/Bloodcast.icon" --compile /tmp/bloodcast-icon --app-icon Bloodcast --platform macosx --minimum-deployment-target 26.0 --output-partial-info-plist /tmp/bloodcast-icon/partial.plist
-   ```
-
-   `actool` can also write its own small `Bloodcast.icns` there. Ship the one from this folder.
-3. For a menu bar item, load `BloodcastTemplate` and mark the image as a template so macOS colours it.
+The menu bar glyph is not used: Bloodcast has no menu bar item. If it ever gets one, load `BloodcastTemplate` and mark the
+image as a template, so that macOS colours it.

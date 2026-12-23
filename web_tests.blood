@@ -52,3 +52,26 @@ test "the result says what it will search for, and where" {
     assert item.name == "Search Google for \"two words\""
     assert item.kind is .Web
 }
+
+test "an address that cannot work says why" {
+    for address in [
+        ""
+        "example.com/?q={query}"
+        "file:///tmp/{query}"
+        "javascript:alert({query})"
+        "https://example.com/"
+        "https://{query}.example.com/"
+        "https:///?q={query}"
+        "https://?q={query}"
+        "https://me@example.com/?q={query}"
+        "https://exa mple.com/?q={query}"
+    ] { assert !bloodcast.web.problem(address).is_empty() }
+    for address in ["https://example.com/?q={query}", "HTTP://localhost:8080/{query}", "https://example.com?q={query}&l=en#top"] {
+        assert bloodcast.web.problem(address) == ""
+    }
+}
+
+test "the way other programs mark the query is understood" {
+    assert bloodcast.web.tidy("  https://example.com/?q=%s ") == "https://example.com/?q={query}"
+    assert bloodcast.web.tidy("https://example.com/%s?q={query}") == "https://example.com/%s?q={query}"
+}

@@ -142,6 +142,13 @@ pub fn scan(root: str, rules: Rules, later: [str]) -> bloodcast.index.Index need
     ix
 }
 
+/// Which of the folders that macOS guards cannot be looked into. Those that the user left out do not count.
+pub fn refused(root: str, rules: Rules) -> Vec<str> needs { bloodcast.mac.Disk } {
+    let out: Vec<str> = []
+    for name in GUARDED { if !rules.paths.contains(name) && list(std.path.join(root, name), root, rules) is .Refused { out.push(name.clone()) } }
+    out
+}
+
 /// Adds everything below these folders, which must have nothing in the index yet.
 priv fn fill(mut ix: bloodcast.index.Index, folders: [u32], rules: Rules, later: [str]) needs { bloodcast.mac.Disk, std.tasks.Tasks } {
     let todo = folders.to_vec()

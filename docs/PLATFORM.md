@@ -199,6 +199,44 @@ Seen in the running test build, with another program doing the copying:
 - The list, search, the explanation, the denied state and the empty list in light and dark; the other pages in one of
   them. The main results never showed copied text, and the usage history held none.
 
+### Milestone 6 measurements
+
+Measured like milestone 5, with 120,000 files. The Mac ran **on battery** this time, and everything was two to three times
+slower than in the table above, milestone 5 included. So only compare the two columns with each other.
+
+| Measure | Milestone 5 | Milestone 6, as `Bloodcast.app` |
+|---|---|---|
+| First opening after launch | 66 to 83 ms, 8 launches | 58 to 78 ms, 8 launches |
+| Later openings | medians 17 to 27 ms, worst 34 ms | medians 25 to 28 ms, worst 33 ms |
+| Key to new list | median 5 ms, first key 20 to 21 ms | median 5 to 6 ms, first key 23 to 26 ms |
+| CPU while hidden | 0.06% | 0.05% |
+| CPU with the settings window open | | 3.1%, 67 wake-ups a second |
+| CPU after closing it | | 0.04 to 0.06%, after a short burst of up to 0.5% in the first 10 to 25 s |
+| Memory | 69 MB, 93 to 99 MB after use, peak 114 MB | 70 MB, 94 to 99 MB after use, peak 118 MB |
+
+- **Later openings** may have become a few milliseconds slower. The runs overlap, so this is not certain.
+- **The targets of 50 ms and 8 ms** are met on battery except for the first opening and the first key, and single keys of up
+  to 13 ms. Measure again on mains power before drawing conclusions.
+
+Seen in the running test build, some of it from the app bundle:
+
+- The first start with Cmd+Space taken and free, and the switch between them while the window was open. With macOS's real
+  list, Bloodcast found that Spotlight has Cmd+Space, and used Option+Space.
+- Recording a shortcut, the refusal of a plain letter and of one that macOS uses, one that macOS did not let Bloodcast have, and
+  none left at all. The other refusals were only tested without a window.
+- Every setting changed with the keyboard, saved, and still there after a restart where that was tried: shortcut, search
+  engine, own address, excluded folder, clipboard history. An excluded folder disappeared from the results and came back.
+- Settings from milestone 5, a damaged file, and a data folder that cannot be written.
+- A second copy, which ended and brought up the settings of the first. Opening the app again did the same.
+- Quitting by typing `quit`, with Cmd+Q, with macOS's own quit event as at logout, and with SIGTERM.
+- Started with `open`: macOS counts it as an app without a Dock icon, and it found and opened an app and a file.
+- Two folders without permission: the panel said so once, and the settings afterwards. This used ordinary file permissions, not
+  macOS's prompt.
+- The settings window in light and dark.
+
+Simulated, so never seen for real: macOS freeing Cmd+Space, every state of **Open at login**, and the pages of System Settings
+opening. The folder chooser really opened, but its answer was made up.
+
 ### Clipboard permission
 
 - **This macOS does not ask by default.** `NSPasteboard.accessBehavior` was read, without touching the contents, from a
@@ -219,11 +257,24 @@ Seen in the running test build, with another program doing the copying:
 - Bloodcast compares the state twice a second, but whether macOS updates it in a running program is untested. If not, a
   restart is needed after changing it in System Settings.
 
-**Signing.** The build is signed ad hoc, and this Mac has no signing identity. macOS remembers access for such a program
-by its exact contents, so a rebuilt copy may be asked again. About ten different builds were started from a
-shell that could already read Desktop, Documents and Downloads, and each indexed the whole home folder. macOS
-normally applies the terminal's access to what it starts, so a certificate should not be needed until the app starts
-by itself, at milestone 6. That case is untested.
+### Signing
+
+The app is signed ad hoc, because this Mac has no signing identity. macOS then knows it by its exact contents, so it may ask
+about folders and the clipboard again after each rebuild. This has not been tried, because the prompts are for you to
+answer. Started from a terminal, a program normally has the terminal's access, and no rebuilt copy was refused.
+
+A certificate of your own should prevent this, because macOS then knows the app by its certificate. It costs nothing and
+needs no Apple account, but it does not make the app trusted on other Macs:
+
+1. Open Keychain Access and choose Keychain Access > Certificate Assistant > Create a Certificate…
+2. Enter a name such as `Bloodcast Local`, choose **Self Signed Root** and **Code Signing**, and click Create.
+3. Build with it, and allow `codesign` to use the key when macOS asks:
+
+   ```bash
+   BLOODCAST_IDENTITY="Bloodcast Local" ./build-app.sh
+   ```
+
+Anyone who can use that key can sign a program that macOS takes for Bloodcast. Keep it in your login keychain only.
 
 ## What the shim does
 
@@ -236,6 +287,13 @@ by itself, at milestone 6. That case is untested.
 - **Lists a folder** with `getattrlistbulk`, and **reports changed folders** with FSEvents. It leaves out `~/Library`
   and hidden folders, waits half a second at most to gather changes, and asks for a full scan if macOS dropped events
   or more than 5,000 folders changed.
+- **Reads the shortcuts of macOS** with `CopySymbolicHotKeys`, which changes nothing. The first call takes about 60 ms, later
+  ones 10 ms.
+- **Records keys** with their numbers, which `ui` does not pass on, and names them for the current keyboard layout.
+- **Quits when macOS asks.** `ui` answers "not now", which would hold up a logout.
+- **Keeps a second copy from running**, with a lock on `running.lock` in the data folder that ends with the program, and a signal
+  to the first copy.
+- **Starts at login** with `SMAppService`, chooses folders, and opens pages of System Settings.
 - **Watches the clipboard:** the change counter, the permission state, and one call that checks the markers of every item
   before it reads any text.
 
@@ -278,10 +336,10 @@ by itself, at milestone 6. That case is untested.
 - **Settings:** add a field with a default to `settings.Settings`, and read it in `decode`. Change it in the model and
   push `Chore.SaveSettings`; one thread does all the saving. The settings window can turn the clipboard history on and off
   the same way as the page in the panel, `State.choose`.
-- **Cmd+Shift+V** is claimed and given back in `claim_clips_shortcut`. macOS accepted and released the real one in a small
+- **Shortcuts** are claimed and given back in `Held.claim`, and `State.claims` says which. macOS passes on no key that is
+  claimed, so none is while one is recorded.
+- **Cmd+Shift+V:** macOS accepted and released the real one in a small
   test program. While it is held, no other app receives it.
-- **As an app that starts by itself**, Bloodcast is asked about by its own name, and no longer possibly the
-  terminal's. Repeat the hand check of the clipboard permission with the finished `Bloodcast.app`.
 - **Drawing while hidden:** hiding draws two more frames. If something makes the hidden panel draw a third within about
   17 ms, macOS makes it wait for a full second, and an opening in that time waits too: 660 ms was measured. A worker's
   result is enough to cause it, so do not send one straight after hiding. Copying therefore teaches the main loop's
@@ -305,39 +363,48 @@ by itself, at milestone 6. That case is untested.
 - **Quitting:** SIGINT, SIGTERM, SIGHUP and a macOS quit all end the main loop, then the workers finish queued
   jobs. `Signals.poll_fd` can be watched with `Shell.fd`. Only a forced kill within the tenth of a second or so
   that a launch takes loses a pick. Ctrl+C also reaches a launch in progress, which may then count as failed.
-- With more than one window, `Runner` wakes every 16 ms (read in its source, not measured). Check idle CPU
-  again when the settings window arrives.
+- With more than one window, `Runner` wakes every 16 ms: 67 wake-ups a second were measured. So the settings window is only
+  declared while it is open.
+- **A test build of milestone 6** must also define `CopySymbolicHotKeys`, and replace the methods of `SMAppService` and
+  `NSWorkspace.openURL:`, so that it neither registers a login item nor opens System Settings.
 - `blood lint` also prints advice about Blood's own packages. Only lines naming this project's files
   matter; the exit status is 0 when there are no warnings.
 - The compiler is pinned by `toolchain: "0.0.19"` in `package.blood`, and the packages by `package.lock`.
 
 ## Still to check by hand
 
-Run `blood build`, then type `./bloodcast` in a terminal. Press Ctrl+C there to quit.
+Follow the [README](../README.md#install) first. The items marked with a milestone are older than the app, and still open.
 
-1. **Real typing (milestone 1).** Press Option+Space, type `calc`, and press Enter: Calculator opens and the
+1. **Permission prompts.** On the first start, macOS should ask about Desktop, Documents and Downloads by the name Bloodcast.
+   Allow them, and find a file in each. If you refuse one, Bloodcast should say so when you next open it.
+2. **Cmd+Space.** Free it as the README says. The window should say that Cmd+Space now opens Bloodcast, without a restart, and
+   it should open over a full-screen app too.
+3. **Open at login.** Turn it on, and look for Bloodcast in System Settings > General > Login Items. Log out and in again: the
+   logout should not be held up, and Bloodcast should be running without showing anything.
+4. **Icon.** Look at the app in Finder, in light and in dark appearance.
+5. **Real typing (milestone 1).** Press Option+Space, type `calc`, and press Enter: Calculator opens and the
    panel goes away. Try the arrow keys, Cmd+Enter, and Esc twice.
    Then teach it something (milestone 2): type `te`, move down to an app that is not first, and press Enter. Open
-   the panel again: the app is listed before you type, and `te` now puts it first. Press Ctrl+C, start
-   `./bloodcast` again, and check that both still hold.
-2. **Trackpad.** Type `s` and scroll the list. Only a headless test has done this so far.
-3. **Glass.** Open the panel over a bright window and over a dark one, in light and in dark appearance. The text
+   the panel again: the app is listed before you type, and `te` now puts it first. Quit, open it
+   again, and check that both still hold.
+6. **Trackpad.** Type `s` and scroll the list. Only a headless test has done this so far.
+7. **Glass.** Open the panel over a bright window and over a dark one, in light and in dark appearance. The text
    should be easy to read each time.
-4. **Files (milestone 3).** Type part of a file's name and press Enter: it opens. Try Cmd+Enter, and a folder.
-5. **Permission prompts (milestone 3).** If macOS asks for access to Desktop, Documents or Downloads, refuse one. The
-   app should go on working and find nothing inside that folder. Allow it again in System Settings > Privacy & Security >
-   Files and Folders, and restart Bloodcast.
-6. **Emoji (milestone 4).** Type `:rocket` and press Enter, then paste into any app: 🚀 appears. Type `:` and the rocket
+8. **Files (milestone 3).** Type part of a file's name and press Enter: it opens. Try Cmd+Enter, and a folder.
+9. **Refused folders (milestone 3).** Turn one folder off in System Settings > Privacy & Security > Files & Folders, and reopen
+   Bloodcast. It should find nothing in it and go on working.
+10. **Emoji (milestone 4).** Type `:rocket` and press Enter, then paste into any app: 🚀 appears. Type `:` and the rocket
    is first. Do the same with `:em dash`.
-7. **Web (milestone 4).** Type `cats & dogs 東京` and press Enter: your browser shows Google results for exactly that.
-8. **Clipboard history (milestone 5).** Type `clipboard`, press Enter, read the page and choose "Turn on". Copy text in
+11. **Web (milestone 4).** Type `cats & dogs 東京` and press Enter: your browser shows Google results for exactly that.
+12. **Clipboard history (milestone 5).** Type `clipboard`, press Enter, read the page and choose "Turn on". Copy text in
    two apps, press Cmd+Shift+V, and pick the older one with Enter: pasting gives that text. Press Cmd+Shift+Backspace in
    the list and choose "Turn off, and delete" when done.
    - **Password manager:** copy a password with it. The list must not show it. If it does, that app does not mark its copies.
    - **Paste without formatting:** press Cmd+Shift+V in an app that uses it for that, such as a browser. It opens the list
      instead. Decide whether that is acceptable.
-   - **Permission:** start `./bloodcast -EnablePasteboardPrivacyDeveloperPreview YES`, turn the history on and copy something.
+   - **Permission:** quit, run
+     `open -a Bloodcast --args -EnablePasteboardPrivacyDeveloperPreview YES`, turn the history on and copy something.
      macOS should ask, and the panel should go on working while it does. Look for the name in System Settings > Privacy &
      Security > Paste from Other Apps, refuse it there, and see whether the list says so without a restart.
-9. **Second display (milestone 0).** Move the pointer to each display and press Option+Space: the panel should
+13. **Second display (milestone 0).** Move the pointer to each display and press Option+Space: the panel should
    open on the display with the pointer.

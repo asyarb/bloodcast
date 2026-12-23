@@ -146,7 +146,7 @@ priv fn settle(signs: Signs) needs { std.sys.Clock } {
     if now < until { std.sys.Clock.sleep(std.time.nanos(until - now)) }
 }
 
-/// Tells the main loop the settings, then does its chores, in order, until `chores` is closed.
+/// Tells the main loop how many items are saved, then does its chores, in order, until `chores` is closed.
 pub fn keep(
     chores: std.sync.Channel<bloodcast.clipboard.Chore>,
     results: std.sync.Channel<bloodcast.worker.Outcome>,
@@ -155,7 +155,7 @@ pub fn keep(
     signs: Signs,
 ) needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.os.Libc } {
     bloodcast.clipboard.sweep(dir, now_ms())
-    if !bloodcast.worker.deliver(results, wake, .Settings { settings: bloodcast.settings.load(dir), saved: bloodcast.clipboard.count(dir) }) { return }
+    if !bloodcast.worker.deliver(results, wake, .Saved { count: bloodcast.clipboard.count(dir) }) { return }
     let saving = true
     loop {
         let news: Option<bloodcast.worker.Outcome> = match move chores.recv_timeout(SWEEP_EVERY_NS) {

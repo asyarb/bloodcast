@@ -162,7 +162,7 @@ test "a long location keeps its last folders" {
 priv fn with_clips(texts: [str]) -> Panel {
     let p = opened(["Alpha"])
     p.s.now = 1000000
-    p.s.set_settings(bloodcast.settings.Settings { clipboard: true }, 0)
+    p.s.set_settings(bloodcast.settings.Settings { clipboard: true })
     p.s.set_clips(bloodcast.clipboard.tests.copied(texts, 1000000000))
     p.key(.Hotkey { id: bloodcast.view.CLIPS_HOTKEY })
     p

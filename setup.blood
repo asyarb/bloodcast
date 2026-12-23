@@ -1,0 +1,369 @@
+/// The settings window: what it knows, and what its controls do. No I/O: what needs macOS is left as an `Errand` for the
+/// main loop. The choices themselves are in `State.settings`; each change applies at once and is saved.
+namespace bloodcast.setup
+
+/// One of the shortcuts that can be changed.
+@derive(Copy, Eq, Show)
+pub enum Which {
+    /// Opens Bloodcast.
+    Panel
+    /// Opens the clipboard history.
+    Clips
+}
+
+/// Something that is deleted only after a second click.
+@derive(Copy, Eq, Show)
+pub enum Doomed {
+    Clips
+    Usage
+}
+
+/// Whether macOS starts Bloodcast at login.
+@derive(Copy, Eq, Show)
+pub enum Login {
+    /// Started as a bare program. macOS can only do this for an app.
+    NotAnApp
+    /// Not in an Applications folder, so it could be gone at the next login.
+    NotInstalled
+    Off
+    On
+    /// Turned on, but the user has to allow it in System Settings.
+    Unapproved
+}
+
+/// A page of System Settings.
+@derive(Copy, Eq, Show)
+pub enum Place {
+    Keyboard
+    Files
+    Pasteboard
+    LoginItems
+}
+
+@derive(Copy, Eq, Show)
+pub enum Errand {
+    SetLogin { on: bool }
+    /// Lets the user choose a folder to leave out.
+    ChooseFolder
+    Visit { place: Place }
+    /// Deletes the saved usage history.
+    ForgetUsage
+    /// Builds the file index again, without the excluded folders.
+    Reindex
+}
+
+/// How closely the main loop has to look at what macOS may have changed.
+@derive(Copy, Eq, Show)
+pub enum Look {
+    Not
+    /// Only at what the user is probably changing right now.
+    Briefly
+    Fully
+}
+
+pub struct Setup {
+    pub open: bool = false
+    /// Set when the window has to come to the front.
+    pub raise: bool = false
+    /// The shortcut that the next key press is for.
+    pub recording: Option<Which> = .None
+    /// Why the last key press was not accepted, and for which shortcut.
+    pub key_problem: str = ""
+    pub problem_with: Which = .Panel
+    /// The shortcut before the last change, in case macOS refuses the new one.
+    pub before: Option<bloodcast.keys.Shortcut> = .None
+    /// The shortcut became free while the window was open.
+    pub switched: bool = false
+    /// Whether this is the first time the window is shown.
+    pub first: bool = false
+    /// What is in the field for the user's own search engine, valid or not.
+    pub address: str = ""
+    pub folder_problem: str = ""
+    /// What the next click on its button deletes.
+    pub doomed: Option<Doomed> = .None
+    pub login: Login = .NotAnApp
+    pub login_problem: str = ""
+    /// Something that went wrong in the background.
+    pub trouble: str = ""
+    pub errands: Vec<Errand> = []
+    pub look: Look = .Not
+}
+
+pub enum Msg {
+    Show
+    Close
+    Focus { focused: bool }
+    /// Waits for a new shortcut, or stops waiting.
+    Record { which: Which }
+    UseCmdSpace
+    FlipClipsShortcut
+    PickEngine { index: u64 }
+    Address { text: str }
+    AddFolder
+    RemoveFolder { index: u64 }
+    FlipClipboard
+    /// Asks before deleting.
+    Doom { what: Doomed }
+    Spare
+    Delete { what: Doomed }
+    FlipLogin
+    Visit { place: Place }
+    /// Comes once a second while the window is open.
+    Tick
+}
+
+/// Shows the window, or brings it to the front.
+pub fn show(mut s: bloodcast.model.State) {
+    s.phase = .Hidden
+    s.setup.raise = true
+    s.setup.look = .Fully
+    if s.setup.open { return }
+    s.setup = Setup { open: true, raise: true, look: .Fully, first: !s.settings.welcomed, address: s.settings.address.clone(), login: s.setup.login }
+    if !s.settings.welcomed {
+        s.settings.welcomed = true
+        s.save_settings()
+    }
+}
+
+pub fn update(mut s: bloodcast.model.State, move msg: Msg) {
+    if !(msg is .Tick | .Focus { .. } | .Doom { .. }) { s.setup.doomed = .None }
+    // If saving still fails, this change says so again.
+    if !(msg is .Tick | .Focus { .. }) { s.setup.trouble = "" }
+    match move msg {
+        .Show => show(mut s)
+        .Close => {
+            s.setup.open = false
+            s.setup.recording = .None
+        }
+        .Focus { focused } => if focused { s.setup.look = .Fully } else { s.setup.recording = .None }
+        .Record { which } => {
+            s.setup.key_problem = ""
+            s.setup.recording = if s.setup.recording == .Some(which) { .None } else { .Some(which) }
+        }
+        .UseCmdSpace => set_shortcut(mut s, .Panel, bloodcast.keys.cmd_space())
+        .FlipClipsShortcut => {
+            s.settings.clips_shortcut_on = !s.settings.clips_shortcut_on
+            s.setup.key_problem = ""
+            if s.settings.clips_shortcut_on && s.settings.clips_shortcut.is_same(s.settings.shortcut) {
+                s.settings.clips_shortcut_on = false
+                complain(mut s, .Clips, "${s.settings.clips_shortcut.show_keys()} opens Bloodcast. Record another one.")
+            }
+            s.save_settings()
+        }
+        .PickEngine { index } => {
+            let engines = bloodcast.web.engines()
+            s.settings.engine = if index < engines.len() { engines[index].name.clone() } else { bloodcast.web.CUSTOM }
+            s.save_settings()
+        }
+        .Address { text } => {
+            s.setup.address = text.clone()
+            let address = bloodcast.web.tidy(text)
+            // An unfinished address changes nothing, so searching goes on working while one is typed.
+            if address != s.settings.address && (address.is_empty() || bloodcast.web.problem(address).is_empty()) {
+                s.settings.address = address
+                s.save_settings()
+            }
+        }
+        .AddFolder => {
+            s.setup.folder_problem = ""
+            s.setup.errands.push(.ChooseFolder)
+        }
+        .RemoveFolder { index } => {
+            s.setup.folder_problem = ""
+            let _ = s.settings.excluded.remove(index) catch { std.NotFound { .. } => return }
+            s.save_settings()
+            s.setup.errands.push(.Reindex)
+        }
+        .FlipClipboard => s.set_clipboard(!s.settings.clipboard)
+        .Doom { what } => s.setup.doomed = .Some(what)
+        .Spare => {}
+        .Delete { what } => match what {
+            .Clips => s.clear_clips()
+            .Usage => {
+                s.history = bloodcast.history.History {}
+                s.setup.errands.push(.ForgetUsage)
+            }
+        }
+        .FlipLogin => {
+            s.setup.login_problem = ""
+            match s.setup.login {
+                .Off => s.setup.errands.push(.SetLogin { on: true })
+                .On | .Unapproved => s.setup.errands.push(.SetLogin { on: false })
+                .NotAnApp | .NotInstalled => {}
+            }
+        }
+        .Visit { place } => s.setup.errands.push(.Visit { place })
+        .Tick => if s.setup.look is .Not { s.setup.look = .Briefly }
+    }
+}
+
+fn complain(mut s: bloodcast.model.State, which: Which, problem: str) {
+    s.setup.problem_with = which
+    s.setup.key_problem = problem.clone()
+}
+
+/// A key was pressed while recording. A shortcut that is not accepted says why, and recording goes on.
+pub fn pressed(mut s: bloodcast.model.State, k: bloodcast.keys.Shortcut) {
+    let .Some(which) = s.setup.recording else { return }
+    s.setup.key_problem = ""
+    if k.key == bloodcast.keys.ESCAPE && !k.cmd && !k.shift && !k.opt && !k.ctrl {
+        s.setup.recording = .None
+        return
+    }
+    let problem = k.problem()
+    let shown = k.show_keys()
+    if problem.is_empty() && bloodcast.keys.is_among(k, s.taken) { problem = "macOS uses $shown itself. Choose another one." }
+    if problem.is_empty() {
+        problem = match which {
+            .Panel => if k.is_same(s.settings.clips_shortcut) && s.settings.clips_shortcut_on { "$shown opens the clipboard history. Choose another one." } else { "" }
+            .Clips => {
+                // The two that Bloodcast opens with, now or as soon as macOS lets it.
+                let mine = [s.settings.shortcut.clone(), bloodcast.keys.option_space()]
+                if bloodcast.keys.is_among(k, mine) { "$shown opens Bloodcast. Choose another one." } else { "" }
+            }
+        }
+    }
+    if problem.is_empty() { set_shortcut(mut s, which, k) } else { complain(mut s, which, problem) }
+}
+
+fn set_shortcut(mut s: bloodcast.model.State, which: Which, k: bloodcast.keys.Shortcut) {
+    s.setup.recording = .None
+    s.setup.key_problem = ""
+    s.setup.switched = false
+    s.blocked = []
+    match which {
+        .Panel => {
+            s.setup.before = .Some(s.settings.shortcut.clone())
+            s.settings.shortcut = k.clone()
+        }
+        .Clips => {
+            s.settings.clips_shortcut = k.clone()
+            s.settings.clips_shortcut_on = true
+        }
+    }
+    s.save_settings()
+}
+
+/// macOS did not let Bloodcast have `k`. Goes back to the shortcut before it, or else to Option+Space. If that is refused
+/// too, the window opens, because nothing else would.
+pub fn blocked(mut s: bloodcast.model.State, k: bloodcast.keys.Shortcut) {
+    let shown = k.show_keys()
+    s.blocked.push(k.clone())
+    if !k.is_same(s.settings.shortcut) {
+        if k.is_same(bloodcast.keys.option_space()) { show(mut s) }
+        return
+    }
+    if s.setup.before is .Some(old) && !old.is_same(k) {
+        s.settings.shortcut = old.clone()
+        s.save_settings()
+    }
+    s.setup.before = .None
+    complain(mut s, .Panel, "macOS did not let Bloodcast use $shown.")
+}
+
+/// The same for the shortcut of the clipboard history, which then has none.
+pub fn blocked_clips(mut s: bloodcast.model.State) {
+    s.settings.clips_shortcut_on = false
+    complain(mut s, .Clips, "macOS did not let Bloodcast use ${s.settings.clips_shortcut.show_keys()}.")
+    s.save_settings()
+}
+
+/// Takes the shortcuts that macOS uses itself.
+pub fn set_taken(mut s: bloodcast.model.State, move taken: Vec<bloodcast.keys.Shortcut>) {
+    let waited = s.is_waiting()
+    s.taken = taken
+    if waited && !s.is_waiting() { s.setup.switched = true }
+}
+
+/// Leaves the folder at `path` out of the search. `homes` are the ways to write the home folder.
+pub fn exclude(mut s: bloodcast.model.State, path: str, homes: [str]) {
+    s.setup.folder_problem = ""
+    let inside = ""
+    for home in homes {
+        if path == home {
+            s.setup.folder_problem = "This is your whole home folder. Choose a folder inside it."
+            return
+        }
+        if path.starts_with("$home/") { inside = path[home.len() + 1..].clone() }
+    }
+    let shown = "~/$inside"
+    if inside.is_empty() {
+        s.setup.folder_problem = "Only your home folder is searched, so this folder is left out already."
+        return
+    }
+    if inside == "Library" || inside.starts_with("Library/") || inside.starts_with(".") || inside.contains("/.") {
+        s.setup.folder_problem = "$shown is left out already."
+        return
+    }
+    for old in s.settings.excluded {
+        if inside == old || inside.starts_with("$old/") {
+            s.setup.folder_problem = "$shown is left out already, with ~/$old."
+            return
+        }
+    }
+    // The folders inside it are now left out with it.
+    s.settings.excluded.retain { old => !old.starts_with("$inside/") }
+    s.settings.excluded.push(inside)
+    s.settings.excluded.sort()
+    s.save_settings()
+    s.setup.errands.push(.Reindex)
+}
+
+/// What stands at the top of the window.
+@derive(Eq, Show)
+pub struct Banner {
+    pub title: str
+    pub lines: Vec<str>
+    /// Whether to offer the keyboard settings of macOS.
+    pub keyboard: bool = false
+    pub warns: bool = false
+}
+
+pub fn banner(s: bloodcast.model.State) -> Option<Banner> {
+    let wanted = s.settings.shortcut.show_keys()
+    let now = s.panel_keys().show_keys()
+    if bloodcast.keys.is_among(s.panel_keys(), s.blocked) {
+        return .Some(Banner {
+            title: "No shortcut opens Bloodcast"
+            lines: ["macOS refused $now. Record another one below. If you close this window,", "opening the Bloodcast app again brings it back."]
+            warns: true
+        })
+    }
+    if s.is_waiting() {
+        if s.settings.shortcut.is_same(bloodcast.keys.cmd_space()) {
+            return .Some(Banner {
+                title: "$now opens Bloodcast for now"
+                lines: [
+                    "$wanted still belongs to Spotlight. To give it to Bloodcast:"
+                    "1.  Open System Settings > Keyboard, and click Keyboard Shortcuts…"
+                    "2.  Choose Spotlight, and turn off \"Show Spotlight search\"."
+                    "3.  Click Done. Bloodcast then switches to $wanted by itself."
+                ]
+                keyboard: true
+            })
+        }
+        return .Some(Banner {
+            title: "$now opens Bloodcast for now"
+            lines: ["macOS uses $wanted itself. Record another one below, or turn it off in", "System Settings > Keyboard > Keyboard Shortcuts…"]
+            keyboard: true
+        })
+    }
+    if s.setup.switched { return .Some(Banner { title: "$now now opens Bloodcast", lines: ["Press it in any app, and type to search."] }) }
+    if s.setup.first {
+        return .Some(Banner {
+            title: "$now opens Bloodcast"
+            lines: ["Press it in any app, and type to search. Bloodcast stays in the background,", "without an icon in the Dock. Type \"settings\" in it to come back here."]
+        })
+    }
+    .None
+}
+
+/// The folders as a sentence would name them.
+pub fn name_all(names: [str]) -> str {
+    let out = ""
+    for i in 0..names.len() {
+        if i > 0 { out.push(if i + 1 == names.len() { " and " } else { ", " }) }
+        out.push(names[i])
+    }
+    out
+}

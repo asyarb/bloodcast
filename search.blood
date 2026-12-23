@@ -36,7 +36,10 @@ pub fn run(
     if bloodcast.emoji.wanted(term) is .Some(rest) { return only_emoji(rest, term, emoji, history, now) }
     let used = history.uses.keys_view()
     let hits: Vec<Hit> = []
+    // One letter too few must not quit the app.
+    let may_quit = std.text.lower(wanted).starts_with("quit")
     for index in 0..apps.len() {
+        if apps[index].kind is .Quit && !may_quit { continue }
         let found: Option<bloodcast.rank.Match> = if wanted.is_empty() { .Some(NOTHING_TYPED) } else { bloodcast.rank.match_name(mut m, wanted, apps[index].name) }
         if found is .Some(f) { hits.push(Hit { score: bloodcast.rank.score(f, history.standing(term, apps[index].path, now), .App), from: .App { index } }) }
     }

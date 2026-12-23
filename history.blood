@@ -248,6 +248,15 @@ pub fn set_aside(dir: str, name: str, aside: str) needs { std.sys.Fs, std.sys.St
 
 pub fn save(h: History, dir: str) needs { std.sys.Fs } fails { std.sys.IoError } { replace_file(dir, FILE, encode(h))? }
 
+/// Deletes the saved history, also one that was set aside. `false` if some of it is still there.
+pub fn delete(dir: str) -> bool needs { std.sys.Fs } {
+    let gone = true
+    for name in [FILE, DAMAGED] {
+        std.sys.Fs.remove(std.path.join(dir, name)) catch { std.sys.IoError { kind, .. } => if !(kind is .NotFound) { gone = false } }
+    }
+    gone
+}
+
 /// Replaces a data file in one step: whatever happens, it is either the old one or the new one. Only the user can
 /// read it.
 pub fn replace_file(dir: str, name: str, bytes: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {

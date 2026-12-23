@@ -1,0 +1,386 @@
+/// Draws the settings window. What its controls do is in `bloodcast.setup`.
+namespace bloodcast.settings_view
+
+pub const W: f32 = 600.0
+pub const H: f32 = 660.0
+
+/// The title bar of macOS lies over the top of the window.
+const TITLE_H: f32 = 36.0
+const MARGIN: f32 = 20.0
+const PAD: f32 = 14.0
+const BUTTON_H: f32 = 24.0
+
+const BODY: ui.Font = ui.Font { size_pt: 13.0 }
+const BODY_CENTER: ui.Font = ui.Font { size_pt: 13.0, align: .Center }
+const SMALL: ui.Font = ui.Font { size_pt: 11.5 }
+const HEADING: ui.Font = ui.Font { size_pt: 13.0, face: ui.FACE_SEMIBOLD }
+
+struct Palette {
+    dark: bool
+    window: ui.Color
+    group: ui.Color
+    line: ui.Color
+    text: ui.Color
+    quiet: ui.Color
+    control: ui.Color
+    control_hover: ui.Color
+    control_line: ui.Color
+    track: ui.Color
+    accent: ui.Color
+    warning: ui.Color
+}
+
+fn rgb(dark: bool, in_light: u32, in_dark: u32) -> ui.Color { ui.Color.from_rgb(if dark { in_dark } else { in_light }, 1.0) }
+
+/// The colours of a settings window of macOS.
+fn palette(dark: bool) -> Palette {
+    Palette {
+        dark
+        window: rgb(dark, 0xf2f2f4, 0x1e1e20)
+        group: rgb(dark, 0xffffff, 0x2a2a2d)
+        line: rgb(dark, 0xe4e4e7, 0x3a3a3e)
+        text: rgb(dark, 0x1d1d1f, 0xf2f2f4)
+        quiet: rgb(dark, 0x65656b, 0xa4a4ab)
+        control: rgb(dark, 0xf4f4f6, 0x46464b)
+        control_hover: rgb(dark, 0xe8e8eb, 0x525258)
+        control_line: rgb(dark, 0xc9c9ce, 0x5b5b61)
+        track: rgb(dark, 0xc9c9ce, 0x55555b)
+        accent: rgb(dark, 0x0a6cff, 0x2f7dff)
+        warning: rgb(dark, 0xa33c00, 0xffb340)
+    }
+}
+
+pub fn draw(s: bloodcast.model.State, mut v: ui.View<bloodcast.model.Msg>) {
+    let p = palette(s.dark)
+    keys(mut v)
+    let window = v.style(ui.Style { bg: .Some(p.window) })
+    v.col("window", ui.Box { h: .Fill, style: window }) { mut v =>
+        v.spacer("title", .Fill, .Fixed { pt: TITLE_H })
+        v.scroll("scroll", ui.Box { h: .Fill }) { mut v =>
+            v.col("content", ui.Box { gap: 18.0, pad: ui.Insets { left: MARGIN, top: 4.0, right: MARGIN, bottom: MARGIN } }) { mut v =>
+                top(mut v, s, p)
+                shortcuts(mut v, s, p)
+                search(mut v, s, p)
+                clipboard(mut v, s, p)
+                general(mut v, s, p)
+            }
+        }
+    }
+}
+
+fn keys(mut v: ui.View<bloodcast.model.Msg>) {
+    let cmd = ui.Mods { cmd: true }
+    v.key(.Escape, ui.Mods {}, .Setup { msg: .Close })
+    v.key(.Char { ch: 'w' }, cmd, .Setup { msg: .Close })
+    v.key(.Char { ch: ',' }, cmd, .Setup { msg: .Show })
+}
+
+/// What the user has to know first.
+fn top(mut v: ui.View<bloodcast.model.Msg>, s: bloodcast.model.State, p: Palette) {
+    if !s.setup.trouble.is_empty() {
+        group(mut v, "trouble", p) { mut v => trouble(mut v, s.setup.trouble, p) }
+    }
+    let .Some(b) = bloodcast.setup.banner(s) else { return }
+    group(mut v, "banner", p) { mut v => banner(mut v, b, p) }
+}
+
+fn trouble(mut v: ui.View<bloodcast.model.Msg>, text: str, p: Palette) {
+    v.row("text", ui.Box { pad: ui.Insets.xy(PAD, 12.0) }) { mut v => line(mut v, "text", text, BODY, p.warning) }
+}
+
+fn banner(mut v: ui.View<bloodcast.model.Msg>, b: bloodcast.setup.Banner, p: Palette) {
+    v.col("text", ui.Box { gap: 5.0, pad: ui.Insets.xy(PAD, 12.0) }) { mut v =>
+        line(mut v, "title", b.title, ui.Font { size_pt: 15.0, face: ui.FACE_SEMIBOLD }, if b.warns { p.warning } else { p.text })
+        for i in 0..b.lines.len() { line(mut v, "line $i", b.lines[i], BODY, p.text) }
+        if b.keyboard {
+            v.row("buttons", ui.Box { pad: ui.Insets { left: 0.0, top: 5.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+                button(mut v, "keyboard", "Open Keyboard Settings", p, .Visit { place: .Keyboard })
+            }
+        }
+    }
+}
+
+fn shortcuts(mut v: ui.View<bloodcast.model.Msg>, s: bloodcast.model.State, p: Palette) {
+    section(mut v, "shortcuts", "Shortcuts", p) { mut v =>
+        row(mut v, "panel", "Open Bloodcast", "Works in any app. If another launcher uses it too, both open.", p) { mut v =>
+            if !s.settings.shortcut.is_same(bloodcast.keys.cmd_space()) { button(mut v, "standard", "Use ⌘Space", p, .UseCmdSpace) }
+            recorder(mut v, .Panel, s, p)
+        }
+        key_problem(mut v, .Panel, s, p)
+        divider(mut v, "line", p)
+        let about = if !s.settings.clipboard {
+            "Used only while the clipboard history is on."
+        } else if !s.settings.clips_shortcut_on {
+            "Off. Type \"clipboard\" in Bloodcast to open it."
+        } else if s.claims().1 is .None && s.setup.recording is .None {
+            "macOS uses this shortcut itself. Record another one."
+        } else {
+            "No other app can use this shortcut meanwhile. Many use ⇧⌘V to paste without formatting."
+        }
+        row(mut v, "clips", "Open the clipboard history", about, p) { mut v =>
+            recorder(mut v, .Clips, s, p)
+            toggle(mut v, "on", "Shortcut for the clipboard history", s.settings.clips_shortcut_on, p, .FlipClipsShortcut)
+        }
+        key_problem(mut v, .Clips, s, p)
+    }
+}
+
+fn key_problem(mut v: ui.View<bloodcast.model.Msg>, which: bloodcast.setup.Which, s: bloodcast.model.State, p: Palette) {
+    if s.setup.problem_with != which || s.setup.key_problem.is_empty() { return }
+    note(mut v, "problem ${std.text.show(which)}", s.setup.key_problem, p.warning)
+}
+
+/// The shortcut, which a click replaces by the next one pressed.
+fn recorder(mut v: ui.View<bloodcast.model.Msg>, which: bloodcast.setup.Which, s: bloodcast.model.State, p: Palette) {
+    let waits = s.setup.recording == .Some(which)
+    let current = if which is .Panel { s.settings.shortcut.show_keys() } else { s.settings.clips_shortcut.show_keys() }
+    let id = v.scope_id().child("record")
+    let style = v.style(ui.Style {
+        font: BODY_CENTER
+        color: .Some(if waits { p.accent } else { p.text })
+        bg: .Some(if waits { p.group } else { p.control })
+        hover_bg: .Some(if waits { p.group } else { p.control_hover })
+        border_w: if waits { 2.0 } else { 1.0 }
+        border: .Some(if waits { p.accent } else { p.control_line })
+        radius: 6.0
+        focus_for: id
+    })
+    let shown = if waits { "Press keys…" } else { current }
+    v.button_box("record", shown, .Fixed { pt: 128.0 }, .Fixed { pt: BUTTON_H }, style, .Setup { msg: .Record { which } })
+}
+
+fn search(mut v: ui.View<bloodcast.model.Msg>, s: bloodcast.model.State, p: Palette) {
+    section(mut v, "search", "Search", p) { mut v =>
+        row(mut v, "engine", "Search the web with", "", p) { mut v => engines(mut v, s, p) }
+        if s.settings.engine == bloodcast.web.CUSTOM { address(mut v, s, p) }
+        divider(mut v, "line", p)
+        row(mut v, "folders", "Folders to leave out", "Hidden folders, ~/Library and build folders are always left out.", p) { mut v =>
+            button(mut v, "add", "Add Folder…", p, .AddFolder)
+        }
+        folders(mut v, s, p)
+        if !s.setup.folder_problem.is_empty() { note(mut v, "folder problem", s.setup.folder_problem, p.warning) }
+        if !s.refused.is_empty() {
+            divider(mut v, "refused line", p)
+            row(mut v, "refused", "macOS keeps Bloodcast out of ${bloodcast.setup.name_all(s.refused)}", "Nothing inside is found. Allow it under Files & Folders, then quit and reopen Bloodcast.", p) { mut v =>
+                button(mut v, "allow", "Open Privacy Settings", p, .Visit { place: .Files })
+            }
+        }
+    }
+}
+
+fn folders(mut v: ui.View<bloodcast.model.Msg>, s: bloodcast.model.State, p: Palette) {
+    for i in 0..s.settings.excluded.len() {
+        v.row("folder $i", ui.Box { h: .Fixed { pt: 28.0 }, align: .Center, gap: 8.0, pad: ui.Insets.xy(PAD, 0.0) }) { mut v =>
+            v.icon("icon", "folder", ui.Size { w: 16.0, h: 16.0 }, ui.IconSpec { kind: .Symbol, pt_size: 12.0, tint: .Color { color: p.quiet } })
+            line(mut v, "path", "~/${s.settings.excluded[i]}", BODY, p.text)
+            small_button(mut v, "remove", "Remove", "Stop leaving out ~/${s.settings.excluded[i]}", p, .RemoveFolder { index: i })
+        }
+    }
+    if !s.settings.excluded.is_empty() { v.spacer("end", .Fill, .Fixed { pt: 8.0 }) }
+}
+
+fn engines(mut v: ui.View<bloodcast.model.Msg>, s: bloodcast.model.State, p: Palette) {
+    let names: Vec<str> = [e.name.clone() for e in bloodcast.web.engines()]
+    names.push(bloodcast.web.CUSTOM.clone())
+    let choice = names.find_index { n => n == s.settings.engine } ?? 0
+    segments(mut v, names, choice, p)
+}
+
+fn address(mut v: ui.View<bloodcast.model.Msg>, s: bloodcast.model.State, p: Palette) {
+    let id = v.scope_id().child("address")
+    // The field shows its hint in its own text colour.
+    let ink: Option<ui.Color> = .Some(if s.setup.address.is_empty() { p.quiet } else { p.text })
+    let style = v.style(ui.Style {
+        font: BODY
+        pad: ui.Insets.xy(8.0, 5.0)
+        radius: 6.0
+        color: ink
+        pressed_color: ink
+        caret_ink: .Some(p.text)
+        bg: .Some(if p.dark { p.window } else { p.group })
+        border_w: 1.0
+        border: .Some(p.control_line)
+        focus_for: id
+    })
+    v.row("custom", ui.Box { pad: ui.Insets { left: PAD, top: 0.0, right: PAD, bottom: 6.0 } }) { mut v =>
+        v.field("address", "Address of the search engine", s.setup.address, ui.FieldSpec { h: .Fixed { pt: 28.0 }, style }) { move text => .Setup { msg: .Address { text } } }
+    }
+    let problem = bloodcast.web.problem(bloodcast.web.tidy(s.setup.address))
+    let engine = s.settings.search_engine().name
+    if problem.is_empty() {
+        note(mut v, "address note", "Searches go to $engine.", p.quiet)
+    } else {
+        note(mut v, "address note", "Searches go to $engine until this is complete. $problem", if s.setup.address.is_empty() { p.quiet } else { p.warning })
+    }
+}
+
+fn clipboard(mut v: ui.View<bloodcast.model.Msg>, s: bloodcast.model.State, p: Palette) {
+    section(mut v, "clipboard", "Clipboard history", p) { mut v =>
+        row(mut v, "on", "Keep what I copy", "Text and links from every app, for 30 days, on this Mac only and not encrypted. Passwords are left out if the app marks them, as many password managers do.", p) { mut v =>
+            toggle(mut v, "toggle", "Keep what I copy", s.settings.clipboard, p, .FlipClipboard)
+        }
+        if s.settings.clipboard && s.clips_loaded && !(s.access is .Allowed) {
+            divider(mut v, "access line", p)
+            let about = if s.access is .Unasked {
+                "The next time you copy something, macOS asks for permission. Allow it, and turn on Bloodcast there too."
+            } else {
+                "Nothing new is kept until you turn on Bloodcast under Paste from Other Apps."
+            }
+            row(mut v, "access", if s.access is .Unasked { "macOS has not allowed this yet" } else { "macOS does not allow this" }, about, p) { mut v =>
+                button(mut v, "allow", "Open Privacy Settings", p, .Visit { place: .Pasteboard })
+            }
+        }
+        divider(mut v, "line", p)
+        let count = s.saved_clips()
+        row(mut v, "saved", if count == 0 { "Nothing saved" } else if count == 1 { "1 saved item" } else { "$count saved items" }, "", p) { mut v =>
+            if count > 0 { doom(mut v, .Clips, "Delete All…", s, p) }
+        }
+    }
+}
+
+fn general(mut v: ui.View<bloodcast.model.Msg>, s: bloodcast.model.State, p: Palette) {
+    section(mut v, "general", "General", p) { mut v =>
+        let about = match s.setup.login {
+            .NotAnApp => "Only the Bloodcast app can do this. This copy was started as a plain program."
+            .NotInstalled => "Move the Bloodcast app to the Applications folder first, and open it from there."
+            .Unapproved => "macOS waits for you to allow it: turn on Bloodcast under Login Items."
+            .Off | .On => ""
+        }
+        row(mut v, "login", "Open at login", about, p) { mut v =>
+            match s.setup.login {
+                .NotAnApp | .NotInstalled => {}
+                .Unapproved => {
+                    button(mut v, "approve", "Open Login Items", p, .Visit { place: .LoginItems })
+                    toggle(mut v, "toggle", "Open at login", true, p, .FlipLogin)
+                }
+                .Off | .On => toggle(mut v, "toggle", "Open at login", s.setup.login is .On, p, .FlipLogin)
+            }
+        }
+        if !s.setup.login_problem.is_empty() { note(mut v, "login problem", "macOS did not do this: ${s.setup.login_problem}", p.warning) }
+        divider(mut v, "line", p)
+        let count = s.history.uses.len()
+        row(mut v, "usage", "What you picked, and what you typed to find it", if count == 0 { "Nothing yet. This is what puts your results in order." } else { "This puts your results in order, and stays on this Mac." }, p) { mut v =>
+            if count > 0 { doom(mut v, .Usage, "Forget…", s, p) }
+        }
+        divider(mut v, "quit line", p)
+        row(mut v, "quit", "Bloodcast ${VERSION}", "Closing this window leaves it running.", p) { mut v => button_for(mut v, "quit", "Quit Bloodcast", p, .Quit) }
+    }
+}
+
+/// Goes with `version` in `package.blood`; `build-app.sh` checks that.
+pub const VERSION: str = "0.1.0"
+
+/// A button that deletes something, and asks first.
+fn doom(mut v: ui.View<bloodcast.model.Msg>, what: bloodcast.setup.Doomed, label: str, s: bloodcast.model.State, p: Palette) {
+    if s.setup.doomed == .Some(what) {
+        // Under the same key, so the keyboard stays here and one press too many deletes nothing.
+        button(mut v, "ask", "Keep", p, .Spare)
+        button(mut v, "really", if what is .Clips { "Delete All Now" } else { "Forget It Now" }, p, .Delete { what })
+    } else {
+        button(mut v, "ask", label, p, .Doom { what })
+    }
+}
+
+fn section(mut v: ui.View<bloodcast.model.Msg>, key: str, title: str, p: Palette, body: |mut ui.View<bloodcast.model.Msg>| -> ()) {
+    v.col(key, ui.Box { gap: 6.0 }) { mut v =>
+        v.row("heading", ui.Box { pad: ui.Insets.xy(PAD, 0.0) }) { mut v => line(mut v, "title", title, HEADING, p.text) }
+        group(mut v, "group", p, body)
+    }
+}
+
+fn group(mut v: ui.View<bloodcast.model.Msg>, key: str, p: Palette, body: |mut ui.View<bloodcast.model.Msg>| -> ()) {
+    let style = v.style(ui.Style { bg: .Some(p.group), radius: 10.0, border_w: 1.0, border: .Some(p.line) })
+    v.col(key, ui.Box { style }, body)
+}
+
+/// A setting: what it is on the left, with an explanation below, and its controls on the right.
+fn row(mut v: ui.View<bloodcast.model.Msg>, key: str, label: str, about: str, p: Palette, controls: |mut ui.View<bloodcast.model.Msg>| -> ()) {
+    v.row(key, ui.Box { min_h: 42.0, align: .Center, gap: 10.0, pad: ui.Insets.xy(PAD, 9.0) }) { mut v =>
+        v.col("words", ui.Box { gap: 2.0 }) { mut v =>
+            line(mut v, "label", label, BODY, p.text)
+            if !about.is_empty() { line(mut v, "about", about, SMALL, p.quiet) }
+        }
+        v.row("controls", ui.Box { w: .Hug, align: .Center, gap: 8.0 }, controls)
+    }
+}
+
+/// Text that wraps.
+fn line(mut v: ui.View<bloodcast.model.Msg>, key: str, text: str, font: ui.Font, color: ui.Color) {
+    let style = v.style(ui.Style { font, color: .Some(color) })
+    v.text_box(key, text, .Fill, .Hug, style)
+}
+
+fn note(mut v: ui.View<bloodcast.model.Msg>, key: str, text: str, color: ui.Color) {
+    v.row(key, ui.Box { pad: ui.Insets { left: PAD, top: 4.0, right: PAD, bottom: 10.0 } }) { mut v => line(mut v, "text", text, SMALL, color) }
+}
+
+fn divider(mut v: ui.View<bloodcast.model.Msg>, key: str, p: Palette) {
+    let style = v.style(ui.Style { bg: .Some(p.line) })
+    v.row(key, ui.Box { pad: ui.Insets.xy(PAD, 0.0) }) { mut v => v.rect("rule", ui.Box { h: .Fixed { pt: 1.0 }, style }) }
+}
+
+fn button(mut v: ui.View<bloodcast.model.Msg>, key: str, label: str, p: Palette, move msg: bloodcast.setup.Msg) {
+    button_for(mut v, key, label, p, .Setup { msg })
+}
+
+fn button_style(mut v: ui.View<bloodcast.model.Msg>, key: str, font: ui.Font, p: Palette) -> ui.StyleId {
+    let id = v.scope_id().child(key)
+    v.style(ui.Style {
+        font
+        color: .Some(p.text)
+        bg: .Some(p.control)
+        hover_bg: .Some(p.control_hover)
+        border_w: 1.0
+        border: .Some(p.control_line)
+        radius: 6.0
+        pad: ui.Insets.xy(10.0, 0.0)
+        focus_for: id
+    })
+}
+
+fn button_for(mut v: ui.View<bloodcast.model.Msg>, key: str, label: str, p: Palette, move msg: bloodcast.model.Msg) {
+    let style = button_style(mut v, key, BODY_CENTER, p)
+    v.button_box(key, label, .Fixed { pt: v.measure_text(label, BODY) + 24.0 }, .Fixed { pt: BUTTON_H }, style, move msg)
+}
+
+/// A button whose label needs more words for a screen reader.
+fn small_button(mut v: ui.View<bloodcast.model.Msg>, key: str, label: str, meaning: str, p: Palette, move msg: bloodcast.setup.Msg) {
+    let style = button_style(mut v, key, ui.Font { size_pt: 11.5, align: .Center }, p)
+    v.button_box(key, label, .Fixed { pt: v.measure_text(label, BODY) + 22.0 }, .Fixed { pt: 20.0 }, style, .Setup { msg })
+    v.describe(0, meaning)
+}
+
+/// A switch like those of macOS. `label` is only for screen readers: the row says it already.
+fn toggle(mut v: ui.View<bloodcast.model.Msg>, key: str, label: str, on: bool, p: Palette, move msg: bloodcast.setup.Msg) {
+    let w: f32 = 38.0
+    let h: f32 = 22.0
+    v.stack(key, ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h } }) { mut v =>
+        let owner = v.scope_id().child("action")
+        let action = v.style(ui.Style { font: ui.Font { size_pt: 1.0 }, color: .Some(ui.Color.clear()), bg: .Some(ui.Color.clear()), hover_bg: .Some(ui.Color.clear()), pressed_bg: .Some(ui.Color.clear()) })
+        v.button_box("action", label, .Fill, .Fill, action, .Setup { msg })
+        v.describe_switch(on)
+        v.row("overlay", ui.Box.fill()) { mut v =>
+            v.decorative()
+            let left: f32 = if on { w - h + 2.0 } else { 2.0 }
+            let track = v.style(ui.Style { corners: .Capsule, bg: .Some(if on { p.accent } else { p.track }), focus_for: owner })
+            let thumb = v.style(ui.Style { corners: .Capsule, bg: .Some(ui.Color.from_rgb(0xffffff, 1.0)), shadow_blur: 2.0, shadow_dy: 0.5, shadow_alpha: 0.24 })
+            v.row("track", ui.Box { style: track, h: .Fill, pad: ui.Insets { left, top: 2.0, right: 0.0, bottom: 2.0 } }) { mut v =>
+                v.rect("thumb", ui.Box { w: .Fixed { pt: h - 4.0 }, h: .Fixed { pt: h - 4.0 }, style: thumb })
+            }
+        }
+    }
+}
+
+fn segments(mut v: ui.View<bloodcast.model.Msg>, names: [str], choice: u64, p: Palette) {
+    let shell = v.style(ui.Style { bg: .Some(if p.dark { p.window } else { p.line }), radius: 7.0 })
+    v.row("segments", ui.Box { w: .Hug, h: .Fixed { pt: 26.0 }, gap: 2.0, pad: ui.Insets.all(2.0), style: shell }) { mut v =>
+        for i in 0..names.len() {
+            let chosen = i == choice
+            let id = v.scope_id().child(names[i])
+            let plate = if chosen { if p.dark { p.track } else { p.group } } else { ui.Color.clear() }
+            let style = v.style(ui.Style { font: ui.Font { size_pt: 12.0, align: .Center }, color: .Some(p.text), bg: .Some(plate), hover_bg: .Some(plate), radius: 5.5, focus_for: id })
+            v.button_box(names[i], names[i], .Fixed { pt: v.measure_text(names[i], BODY) + 16.0 }, .Fill, style, .Setup { msg: .PickEngine { index: i } })
+            v.describe(if chosen { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
+        }
+    }
+}

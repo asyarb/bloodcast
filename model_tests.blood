@@ -342,7 +342,7 @@ const NOON: u64 = 1000000
 priv fn with_clips(texts: [str]) -> bloodcast.model.State {
     let s = ready(["Alpha"])
     s.now = NOON
-    s.set_settings(bloodcast.settings.Settings { clipboard: true }, 0)
+    s.set_settings(bloodcast.settings.Settings { clipboard: true })
     s.set_clips(bloodcast.clipboard.tests.copied(texts, NOON * 1000))
     s.chores.clear()
     s.update(.ToggleClips)
@@ -470,7 +470,7 @@ test "deleting everything takes a separate page and a deliberate choice" {
 
 test "the history is off at first, says what it does, and one Enter does not turn it on" {
     let s = ready(["Alpha"])
-    s.set_settings(bloodcast.settings.Settings {}, 0)
+    s.set_settings(bloodcast.settings.Settings {})
     s.update(.ToggleClips)
     assert s.page is .About && s.recording() is .None
     assert names_of(s) == ["Leave it off", "Turn on clipboard history"]
@@ -511,7 +511,7 @@ test "turning off stops the recording, forgets the texts, and keeps or deletes w
 
 test "clips that arrive after the history was turned off again are ignored" {
     let s = ready(["Alpha"])
-    s.set_settings(bloodcast.settings.Settings { clipboard: true }, 3)
+    s.set_settings(bloodcast.settings.Settings { clipboard: true })
     s.settings.clipboard = false
     s.set_clips(bloodcast.clipboard.tests.copied(["one"], 1000))
     assert s.clips.items.is_empty() && s.recording() is .None

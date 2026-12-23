@@ -159,3 +159,14 @@ test "the data folder can be chosen, for tests and trials" {
     assert bloodcast.history.data_dir(.Some(""), "/home/me") == DIR
     assert bloodcast.history.data_dir(.Some("/tmp/x"), "/home/me") == "/tmp/x"
 }
+
+test "deleting removes the file, and one that was set aside" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null } {
+        std.sys.Fs.make_dir_all("/data")?
+        std.sys.write_text("/data/history.json", "x")?
+        let _ = bloodcast.history.load("/data")
+        assert bloodcast.history.delete("/data")
+        assert std.sys.Fs.list("/data")?.is_empty()
+        assert bloodcast.history.delete("/data")
+    }
+}

@@ -1,0 +1,314 @@
+/// The settings window: its rules, and real input events sent through the drawn window.
+namespace bloodcast.setup.tests
+
+const HOMES: [str; 2] = ["/Users/me", "/private/me"]
+const CMD_SPACE_TAKEN: [u8; 6] = [49, 0, 0, 1, 0, 0]
+
+priv struct Window { w: ui.Scene<bloodcast.model.Msg>, s: bloodcast.model.State }
+
+priv fn on(
+    mut s: bloodcast.model.State,
+    move msg: bloodcast.model.Msg,
+    move cmds: ui.Cmds<bloodcast.model.Msg>,
+) -> ui.Cmds<bloodcast.model.Msg> {
+    bloodcast.view.update(mut s, move msg, mut cmds)
+    cmds
+}
+
+priv fn Window.draw(mut p: Window) {
+    let shell = ui.FakeShell {}
+    let _ = p.w.step_with(p.s, mut shell, ui.OutlineText {}, bloodcast.settings_view.draw)
+}
+
+priv fn Window.key(mut p: Window, key: ui.KeyIn) {
+    p.w.input_with(mut p.s, ui.Input.Key { key }, bloodcast.settings_view.draw, on)
+    p.draw()
+}
+
+priv fn send(mut s: bloodcast.model.State, move msg: bloodcast.setup.Msg) { s.update(.Setup { msg }) }
+
+/// The settings of someone who has used Bloodcast before.
+priv fn shown() -> bloodcast.model.State {
+    let s = bloodcast.model.State {}
+    s.settings.welcomed = true
+    send(mut s, .Show)
+    s
+}
+
+priv fn window(move s: bloodcast.model.State) -> Window {
+    let p = Window { w: ui.Scene.open<bloodcast.model.Msg>(256, bloodcast.settings_view.W, bloodcast.settings_view.H), s }
+    p.draw()
+    p
+}
+
+/// How many times the settings were to be saved.
+priv fn saves(s: bloodcast.model.State) -> u64 {
+    let n: u64 = 0
+    for c in s.chores { if c is .SaveSettings { .. } { n += 1 } }
+    n
+}
+
+priv fn key(code: u32, name: str) -> bloodcast.keys.Shortcut { bloodcast.keys.Shortcut { key: code, cmd: true, shift: true, name: name.clone() } }
+
+test "the window opens from the panel by name and with Cmd+comma, and hides the panel" {
+    let s = bloodcast.model.State {}
+    s.set_apps([bloodcast.model.settings_item(), bloodcast.model.quit_item()])
+    s.update(.Toggle)
+    s.place(0.0, 0.0, 1000.0, 800.0)
+    s.update(.Edit { text: "settings" })
+    assert s.results[0].kind is .Settings
+    s.update(.Act { action: .Open })
+    assert s.setup.open && s.setup.raise
+    assert s.phase is .Hidden
+    send(mut s, .Close)
+    assert !s.setup.open
+}
+
+test "quit has to be typed, and quits" {
+    let s = bloodcast.model.State {}
+    s.set_apps([bloodcast.model.settings_item(), bloodcast.model.quit_item()])
+    s.update(.Toggle)
+    s.place(0.0, 0.0, 1000.0, 800.0)
+    s.update(.Edit { text: "bloodcast" })
+    assert !(s.results.any { r => r.kind is .Quit })
+    s.update(.Edit { text: "quit" })
+    assert s.results[0].kind is .Quit
+    s.update(.Act { action: .Open })
+    assert s.quitting
+}
+
+test "the first time, the window says which shortcut works, once" {
+    let s = bloodcast.model.State {}
+    send(mut s, .Show)
+    assert s.settings.welcomed
+    assert saves(s) == 1
+    assert bloodcast.setup.banner(s).map { move b => b.title } == .Some("⌘Space opens Bloodcast")
+    send(mut s, .Close)
+    send(mut s, .Show)
+    assert bloodcast.setup.banner(s) is .None
+}
+
+test "while Spotlight has Cmd+Space, Option+Space works, and the switch comes by itself" {
+    let s = shown()
+    bloodcast.setup.set_taken(mut s, bloodcast.keys.read_system(CMD_SPACE_TAKEN[..]))
+    assert s.is_waiting()
+    assert s.panel_keys().show_keys() == "⌥Space"
+    let .Some(b) = bloodcast.setup.banner(s) else { assert false }
+    assert b.keyboard
+    assert b.title == "⌥Space opens Bloodcast for now"
+    bloodcast.setup.set_taken(mut s, [])
+    assert s.panel_keys().show_keys() == "⌘Space"
+    assert bloodcast.setup.banner(s).map { move b => b.title } == .Some("⌘Space now opens Bloodcast")
+    // The choice itself never changed.
+    assert saves(s) == 0
+}
+
+test "a recorded shortcut applies at once and is saved" {
+    let s = shown()
+    send(mut s, .Record { which: .Panel })
+    // While recording, the keys of the old one must arrive too.
+    let (panel, clips) = s.claims()
+    assert panel is .None && clips is .None
+    bloodcast.setup.pressed(mut s, key(40, "K"))
+    assert s.setup.recording is .None
+    assert s.settings.shortcut.show_keys() == "⇧⌘K"
+    assert s.panel_keys().show_keys() == "⇧⌘K"
+    assert saves(s) == 1
+}
+
+test "a shortcut that cannot be used says why, and recording goes on" {
+    let s = shown()
+    s.settings.clipboard = true
+    bloodcast.setup.set_taken(mut s, bloodcast.keys.read_system(CMD_SPACE_TAKEN[..]))
+    send(mut s, .Record { which: .Panel })
+    for k in [bloodcast.keys.cmd_space(), bloodcast.keys.cmd_shift_v(), bloodcast.keys.Shortcut { key: 0, name: "A" }] {
+        bloodcast.setup.pressed(mut s, k)
+        assert s.setup.recording == .Some(.Panel)
+        assert !s.setup.key_problem.is_empty()
+    }
+    bloodcast.setup.pressed(mut s, bloodcast.keys.Shortcut { key: bloodcast.keys.ESCAPE, name: "⎋" })
+    assert s.setup.recording is .None
+    assert s.setup.key_problem.is_empty()
+    assert saves(s) == 0
+    // The clipboard history cannot take the keys that open Bloodcast, now or later.
+    send(mut s, .Record { which: .Clips })
+    for k in [bloodcast.keys.option_space(), bloodcast.keys.cmd_space()] {
+        bloodcast.setup.pressed(mut s, k)
+        assert s.setup.recording == .Some(.Clips)
+    }
+}
+
+test "a shortcut that macOS refuses gives way to the one before it" {
+    let s = shown()
+    send(mut s, .Record { which: .Panel })
+    bloodcast.setup.pressed(mut s, key(40, "K"))
+    bloodcast.setup.blocked(mut s, key(40, "K"))
+    assert s.panel_keys().show_keys() == "⌘Space"
+    assert s.setup.key_problem.contains("⇧⌘K")
+}
+
+test "if no shortcut works, the window opens and says so" {
+    let s = bloodcast.model.State {}
+    s.settings.welcomed = true
+    bloodcast.setup.blocked(mut s, bloodcast.keys.cmd_space())
+    assert s.panel_keys().show_keys() == "⌥Space"
+    assert !s.setup.open
+    bloodcast.setup.blocked(mut s, bloodcast.keys.option_space())
+    assert s.setup.open
+    assert bloodcast.setup.banner(s).map { move b => b.title } == .Some("No shortcut opens Bloodcast")
+}
+
+test "the clipboard history's shortcut is claimed only while the history is on, and can be turned off alone" {
+    let s = shown()
+    assert s.claims().1 is .None
+    send(mut s, .FlipClipboard)
+    assert s.claims().1 is .Some
+    send(mut s, .FlipClipsShortcut)
+    assert s.claims().1 is .None
+    assert s.settings.clipboard
+}
+
+test "an unfinished address changes nothing until it is right" {
+    let s = shown()
+    send(mut s, .PickEngine { index: 3 })
+    assert s.settings.engine == bloodcast.web.CUSTOM
+    assert s.settings.search_engine().name == "Google"
+    send(mut s, .Address { text: "https://example.com/?q=%s" })
+    assert s.settings.search_engine().name == "example.com"
+    send(mut s, .Address { text: "https://example.com/?q=" })
+    assert s.setup.address == "https://example.com/?q="
+    assert s.settings.address == "https://example.com/?q={query}"
+}
+
+test "folders are left out relative to the home folder, and only where that makes sense" {
+    let s = shown()
+    for path in ["/Users/me", "/Applications", "/Users/me/Library/Mail", "/Users/me/.ssh", "/Users/mean/x"] {
+        bloodcast.setup.exclude(mut s, path, HOMES[..])
+        assert !s.setup.folder_problem.is_empty()
+    }
+    assert s.settings.excluded.is_empty()
+    bloodcast.setup.exclude(mut s, "/Users/me/Work/old", HOMES[..])
+    bloodcast.setup.exclude(mut s, "/private/me/Movies", HOMES[..])
+    assert s.setup.folder_problem == ""
+    assert s.settings.excluded == ["Movies", "Work/old"]
+    // A folder takes the place of those inside it.
+    bloodcast.setup.exclude(mut s, "/Users/me/Work", HOMES[..])
+    assert s.settings.excluded == ["Movies", "Work"]
+    bloodcast.setup.exclude(mut s, "/Users/me/Work/new", HOMES[..])
+    assert !s.setup.folder_problem.is_empty()
+    send(mut s, .RemoveFolder { index: 0 })
+    assert s.settings.excluded == ["Work"]
+    assert s.setup.errands.len() == 4
+}
+
+test "deleting takes two clicks, and anything else calls it off" {
+    let s = shown()
+    s.history.record(bloodcast.history.Pick { query: "no", id: "/Applications/Notes.app", at: 1 })
+    send(mut s, .Doom { what: .Usage })
+    send(mut s, .Tick)
+    assert s.setup.doomed == .Some(.Usage)
+    send(mut s, .FlipClipboard)
+    assert s.setup.doomed is .None
+    assert s.history.uses.len() == 1
+    send(mut s, .Doom { what: .Usage })
+    send(mut s, .Delete { what: .Usage })
+    assert s.history.uses.len() == 0
+    assert s.setup.errands == [.ForgetUsage]
+}
+
+test "a problem in the background is shown here while the window is open, until the next change" {
+    let s = shown()
+    s.report("Could not save this choice.")
+    assert s.phase is .Hidden
+    send(mut s, .Tick)
+    assert s.setup.trouble == "Could not save this choice."
+    send(mut s, .PickEngine { index: 1 })
+    assert s.setup.trouble == ""
+}
+
+test "login is asked of macOS only where it can work" {
+    let s = shown()
+    send(mut s, .FlipLogin)
+    s.setup.login = .NotInstalled
+    send(mut s, .FlipLogin)
+    assert s.setup.errands.is_empty()
+    s.setup.login = .Off
+    send(mut s, .FlipLogin)
+    s.setup.login = .Unapproved
+    send(mut s, .FlipLogin)
+    assert s.setup.errands == [.SetLogin { on: true }, .SetLogin { on: false }]
+}
+
+test "the user is told once about a folder that macOS keeps closed" {
+    let s = bloodcast.model.State {}
+    s.set_refused(["Desktop", "Documents"])
+    s.update(.Toggle)
+    assert s.notice.contains("Desktop and Documents")
+    s.update(.Toggle)
+    s.set_refused(["Desktop", "Documents"])
+    s.update(.Toggle)
+    assert s.notice == ""
+    // Allowed, and refused again later.
+    s.set_refused([])
+    s.set_refused(["Desktop"])
+    assert s.tell_refused
+}
+
+test "the window works with the keyboard alone" {
+    let p = window(shown())
+    // The first two controls record the shortcuts, and the third turns the second one off.
+    p.key(.Tab)
+    p.key(.Enter)
+    assert p.s.setup.recording == .Some(.Panel)
+    p.key(.Enter)
+    assert p.s.setup.recording is .None
+    p.key(.Tab)
+    p.key(.Tab)
+    p.key(.Space)
+    assert !p.s.settings.clips_shortcut_on
+    p.key(.Escape)
+    assert !p.s.setup.open
+}
+
+test "with the keyboard, deleting takes a deliberate step to the second button" {
+    let s = shown()
+    s.history.record(bloodcast.history.Pick { query: "no", id: "/Applications/Notes.app", at: 1 })
+    let p = window(move s)
+    // Backwards from the first control: quitting, then forgetting.
+    p.key(.Tab)
+    p.w.input_with(mut p.s, ui.Input.Key { key: .Tab, mods: ui.Mods { shift: true } }, bloodcast.settings_view.draw, on)
+    p.draw()
+    p.w.input_with(mut p.s, ui.Input.Key { key: .Tab, mods: ui.Mods { shift: true } }, bloodcast.settings_view.draw, on)
+    p.draw()
+    p.key(.Enter)
+    assert p.s.setup.doomed == .Some(.Usage)
+    p.key(.Enter)
+    assert p.s.setup.doomed is .None
+    p.key(.Enter)
+    p.key(.Tab)
+    p.key(.Enter)
+    assert p.s.history.uses.is_empty()
+}
+
+test "every state of the window can be drawn, light and dark" {
+    for dark in [false, true] {
+        let s = shown()
+        s.dark = dark
+        s.settings.engine = bloodcast.web.CUSTOM
+        s.settings.clipboard = true
+        s.clips_loaded = true
+        s.access = .Denied
+        s.settings.excluded = ["Movies", "Work"]
+        s.refused = ["Desktop"]
+        s.setup.trouble = "The settings could not be saved."
+        s.setup.login = .Unapproved
+        s.setup.login_problem = "No."
+        s.setup.folder_problem = "No."
+        s.setup.doomed = .Some(.Usage)
+        bloodcast.setup.set_taken(mut s, bloodcast.keys.read_system(CMD_SPACE_TAKEN[..]))
+        let p = window(move s)
+        // Every part has something to press, and drawing did not change that.
+        p.key(.Escape)
+        assert !p.s.setup.open
+    }
+}
