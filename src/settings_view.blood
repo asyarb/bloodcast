@@ -286,7 +286,7 @@ fn general(mut v: ui.View<bloodcast.model.Msg>, s: bloodcast.model.State, p: Pal
     }
 }
 
-pub const VERSION: str = "0.1.0"
+pub const VERSION: str = "0.2.0"
 
 const WHAT_GITHUB_SEES: str = "This asks GitHub, which sees your internet address, but nothing about what you do in Bloodcast."
 

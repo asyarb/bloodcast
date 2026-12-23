@@ -112,7 +112,7 @@ ticket, and packs it. Tried on 22 December 2026, only on this Mac:
 - The unpacked app passed `codesign --verify --strict --deep` and `xcrun stapler validate`, and `spctl` called it "Notarized
   Developer ID", also with the quarantine mark that a browser sets. It started and quit from a shell.
 - **Not tried:** downloading it with a browser, macOS's question at the first start, whether permissions survive an update,
-  and any other Mac or macOS version.
+  and any other Mac or macOS version. That an app can update itself was [tried separately](UPDATES.md#what-is-known-and-how).
 
 Notes on every build:
 
