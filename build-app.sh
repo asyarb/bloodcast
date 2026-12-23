@@ -24,7 +24,7 @@ trap 'rm -rf "$work"' EXIT
 app=$work/Bloodcast.app
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp bloodcast "$app/Contents/MacOS/Bloodcast"
-cp assets/icon/Bloodcast.icns "$app/Contents/Resources/"
+cp assets/icon/Bloodcast.icns LICENSE THIRD-PARTY-NOTICES.txt "$app/Contents/Resources/"
 
 # The layered icon, for the dark, clear and tinted appearances of macOS 26 and later. Only a full Xcode can compile it.
 # Without it the icon is still right, but always looks the same.

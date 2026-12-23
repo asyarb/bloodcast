@@ -21,6 +21,13 @@ export PATH="$HOME/.blood/bin:$PATH"
 
 `blood --version` should then print 0.0.19.
 
+[`AGENTS.md`](AGENTS.md) tells coding agents to load the `blood` skill. It comes with Blood. To make it available, link it
+once from the project folder; Git ignores the link:
+
+```bash
+mkdir -p .claude/skills && ln -s "$HOME/.blood/default/share/skill" .claude/skills/blood
+```
+
 ## Build and run
 
 ```bash
@@ -46,6 +53,8 @@ shortcut, and both would open.
 This puts the app at `build/Bloodcast.app`, and changes nothing outside the project folder. Use the app rather than the
 plain program to try "Open at login", which also needs it to be in an Applications folder. With a full Xcode 26 or later,
 the icon also gets its dark, clear and tinted versions.
+
+To install your build, quit Bloodcast if it is running, move the app to your Applications folder, and open it there.
 
 The app is signed ad hoc, which needs no Apple account, but macOS may ask for its permissions again after each rebuild. To
 sign with a Developer ID instead, see [Signing](docs/PLATFORM.md#signing).
@@ -98,3 +107,32 @@ The code is in `src/`. Blood ignores `.blood` files outside it, without a warnin
 
 Bloodcast stays fast by searching in memory and never waiting for the disk while you type. Compare a change that could
 affect this with the [speed targets](docs/PLAN.md#speed-targets).
+
+## Make a release
+
+This is for whoever publishes Bloodcast. `release.sh` builds, signs and notarizes the app, and packs it for download. It
+publishes nothing.
+
+You need a paid Apple Developer account, a full Xcode 26 or later, a **Developer ID Application** certificate in your
+keychain, and a login for Apple's notary service, saved once under a name you choose:
+
+```bash
+xcrun notarytool store-credentials PROFILE
+```
+
+1. **Raise the version** in both `package.blood` (`version`) and `settings_view.blood` (`VERSION`). The build stops if they
+   differ. Use three numbers, such as `0.2.0`.
+2. **If Blood or its packages changed,** compare Blood's `THIRD-PARTY-NOTICES.md` with
+   [`THIRD-PARTY-NOTICES.txt`](THIRD-PARTY-NOTICES.txt), which must cover everything built into the app.
+3. **Merge to `main`**, then check out that commit with nothing uncommitted.
+4. **Make the download:**
+
+   ```bash
+   BLOODCAST_IDENTITY="Developer ID Application: Your Name (TEAMID)" BLOODCAST_NOTARY_PROFILE=PROFILE ./release.sh
+   ```
+
+   Most of the time is spent waiting for Apple: usually a few minutes, but it can be much longer, above all the first time.
+   Keep the Mac awake, because stopping the script means starting again. If Apple refuses the app, its report is printed.
+5. **Try `build/Bloodcast-<version>.zip`:** unpack it, and start the app.
+6. **Publish** the zip and its `.sha256` file as a GitHub release, with the tag `v<version>` on the commit that the script
+   printed. Do not mark it as a pre-release, or the README's link will not find it.

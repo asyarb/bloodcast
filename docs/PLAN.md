@@ -101,6 +101,7 @@ The code is in `src/`. `build-app.sh` is in the project folder.
 | `setup.blood` | What the controls of the settings window do, and what it tells the user |
 | `view.blood`, `settings_view.blood` | Drawing |
 | `build-app.sh` | Builds `build/Bloodcast.app` |
+| `release.sh` | Makes the notarized download, [step by step](../CONTRIBUTING.md#make-a-release) |
 
 Search, ranking, usage history, clipboard rules and URL building do no I/O, so they can be tested without a window.
 
@@ -372,7 +373,7 @@ Learning comes before files because it shapes the item model, and it is what mak
 | **The Dock icon returns**, because the shim relies on creating the app object before `ui` does | Repeat the launch check in PLATFORM.md after each Blood update |
 | **A second window raises idle CPU**, because `ui.app.Runner` then wakes every 16 ms | Settled at milestone 6: the second window exists only while it is open. It then takes about 3% of a core, and nothing extra once closed |
 | **Cmd+Space belongs to Spotlight** on this Mac today | You turn it off in System Settings > Keyboard > Keyboard Shortcuts > Spotlight; Option+Space until then, and Bloodcast switches by itself |
-| **macOS asks for access** to Desktop, Documents and Downloads, and may ask again after each rebuild, since this Mac has no code-signing identity | Refused folders are skipped, and the app says so once and in its settings. Signing with a [Developer ID](PLATFORM.md#signing) should stop the repeated questions |
+| **macOS asks for access** to Desktop, Documents and Downloads, and may ask again after each rebuild that is signed ad hoc | Refused folders are skipped, and the app says so once and in its settings. Signing with a [Developer ID](PLATFORM.md#signing) should stop the repeated questions |
 | **Clipboard permission is refused, or macOS keeps asking** | Settled at milestone 5: the state is checked before reading, nothing is read while macOS refuses or would ask every time, and the list shows how to fix it. A later macOS may start asking by default |
 | **Cmd+Shift+V already pastes without formatting** in some apps, and a global shortcut would override it | It is claimed only while the clipboard history is on, and typing `clipboard` works without it. The settings can change it or turn it off |
 | **Matching every name per keystroke is too slow** | Settled at milestone 3: a letter mask per name skips most of them, so one core takes at most 3.5 ms for 200,000 entries. Run `blood bench` after changing the search |
