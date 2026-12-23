@@ -1,6 +1,7 @@
 namespace bloodcast.actions
 
-pub fn perform(action: bloodcast.model.Action, item: bloodcast.model.Item) -> Option<str> needs { std.sys.Process } {
+pub fn perform(action: bloodcast.model.Action, item: bloodcast.model.Item) -> Option<str> needs { std.sys.Process, bloodcast.system.Control } {
+    if item.kind is .System { command: wanted } { return bloodcast.system.perform(wanted) }
     try {
         let _ = std.sys.Process.run(command(action, item))?
         .None

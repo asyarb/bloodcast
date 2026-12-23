@@ -13,6 +13,7 @@ pub enum ItemKind {
     Quit
     Clip
     Choice
+    System { command: bloodcast.system.Command }
 }
 
 @derive(Eq, Show)

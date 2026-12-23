@@ -19,6 +19,7 @@ A small, fast launcher for your Mac.
 - **Learns what you pick.** Choose Firefox for `ff` once, and `ff` puts it first from then on.
 - **Finds emoji and symbols**, and copies the one you choose.
 - **Searches the web** with Google, DuckDuckGo, Kagi or an engine you add, in your default browser.
+- **Locks, sleeps, restarts or shuts down your Mac**, or logs you out.
 - **Remembers text and links you copy**, if you turn that on.
 
 <p align="center">
@@ -60,6 +61,14 @@ refuse, everything else still works.
     <img src="assets/screenshots/emoji-light.png" alt="Typing :rocket lists the rocket and astronaut emoji" width="640">
   </picture>
 </p>
+
+### System commands
+
+Type `lock screen`, `sleep`, `restart`, `shut down` or `log out`, and press Enter. Your Mac locks or sleeps at once. For the
+other three, macOS first asks whether you are sure.
+
+The first time you choose one of those three, macOS also asks whether Bloodcast may control "loginwindow". Allow it. If you
+refused, you can change that in System Settings > Privacy & Security > Automation.
 
 ### Clipboard history
 

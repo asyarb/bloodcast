@@ -175,6 +175,7 @@ fn picture(mut v: ui.View<bloodcast.model.Msg>, item: bloodcast.model.Item, p: P
         .Settings => symbol(mut v, "gearshape", p)
         .Quit => symbol(mut v, "power", p)
         .Clip => symbol(mut v, if bloodcast.clipboard.is_link(item.name) { "link" } else { "text.alignleft" }, p)
+        .System { command } => symbol(mut v, command.symbol(), p)
         .Choice => {}
         .Symbol => coloured_character(mut v, item.path, p)
     }

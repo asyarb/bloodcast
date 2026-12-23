@@ -1,8 +1,10 @@
 #import <AppKit/AppKit.h>
 #import <Carbon/Carbon.h>
 #import <CoreServices/CoreServices.h>
+#import <IOKit/pwr_mgt/IOPMLib.h>
 #import <Security/Security.h>
 #import <ServiceManagement/ServiceManagement.h>
+#include <dlfcn.h>
 #include <fcntl.h>
 #include <signal.h>
 #include <stdatomic.h>
@@ -1079,3 +1081,44 @@ uint64_t bloodcast_macos_version(uint8_t *out, uint64_t out_len) {
         return put_text([NSString stringWithFormat:@"%ld.%ld.%ld", (long)v.majorVersion, (long)v.minorVersion, (long)v.patchVersion], out, out_len);
     }
 }
+
+typedef enum : int32_t {
+    POWER_DONE = 0,
+    POWER_NOT_ALLOWED = 1,
+    POWER_FAILED = 2,
+} PowerAnswer;
+
+int32_t bloodcast_lock_screen(void) {
+    void *login = dlopen("/System/Library/PrivateFrameworks/login.framework/login", RTLD_LAZY);
+    int (*lock)(void) = login ? (int (*)(void))dlsym(login, "SACLockScreenImmediate") : NULL;
+    if (!lock) return POWER_FAILED;
+    lock();
+    return POWER_DONE;
+}
+
+int32_t bloodcast_sleep(void) {
+    io_connect_t power = IOPMFindPowerManagement(MACH_PORT_NULL);
+    if (power == MACH_PORT_NULL) return POWER_FAILED;
+    IOReturn slept = IOPMSleepSystem(power);
+    IOServiceClose(power);
+    return slept == kIOReturnSuccess ? POWER_DONE : POWER_FAILED;
+}
+
+static PowerAnswer show_dialog_of_macos(AEEventID dialog) {
+    @autoreleasepool {
+        NSAppleEventDescriptor *loginwindow = [NSAppleEventDescriptor descriptorWithBundleIdentifier:@"com.apple.loginwindow"];
+        const bool asksUserTheFirstTime = true;
+        OSStatus allowed = AEDeterminePermissionToAutomateTarget(loginwindow.aeDesc, kCoreEventClass, dialog, asksUserTheFirstTime);
+        if (allowed == errAEEventNotPermitted) return POWER_NOT_ALLOWED;
+        if (allowed != noErr) return POWER_FAILED;
+        NSAppleEventDescriptor *event = [NSAppleEventDescriptor appleEventWithEventClass:kCoreEventClass eventID:dialog targetDescriptor:loginwindow
+                                                                                returnID:kAutoGenerateReturnID transactionID:kAnyTransactionID];
+        NSError *refused = nil;
+        [event sendEventWithOptions:NSAppleEventSendNoReply timeout:kAEDefaultTimeout error:&refused];
+        return refused ? POWER_FAILED : POWER_DONE;
+    }
+}
+
+int32_t bloodcast_ask_to_log_out_may_wait_for_user(void) { return show_dialog_of_macos(kAELogOut); }
+int32_t bloodcast_ask_to_restart_may_wait_for_user(void) { return show_dialog_of_macos(kAEShowRestartDialog); }
+int32_t bloodcast_ask_to_shut_down_may_wait_for_user(void) { return show_dialog_of_macos(kAEShowShutdownDialog); }

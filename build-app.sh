@@ -53,6 +53,7 @@ cat >"$app/Contents/Info.plist" <<PLIST
     <key>LSMinimumSystemVersion</key><string>15.0</string>
     <key>LSUIElement</key><true/>
     <key>NSHighResolutionCapable</key><true/>
+    <key>NSAppleEventsUsageDescription</key><string>Bloodcast asks macOS to restart, shut down or log out when you choose that.</string>
     <key>NSDesktopFolderUsageDescription</key><string>Bloodcast lists the names of your files here, so that you can find them.</string>
     <key>NSDocumentsFolderUsageDescription</key><string>Bloodcast lists the names of your files here, so that you can find them.</string>
     <key>NSDownloadsFolderUsageDescription</key><string>Bloodcast lists the names of your files here, so that you can find them.</string>
@@ -61,7 +62,18 @@ cat >"$app/Contents/Info.plist" <<PLIST
 PLIST
 plutil -lint -s "$app/Contents/Info.plist"
 
-same_as_a_release=(--options runtime)
+cat >"$work/entitlements.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>com.apple.security.automation.apple-events</key><true/>
+</dict>
+</plist>
+PLIST
+plutil -lint -s "$work/entitlements.plist"
+
+same_as_a_release=(--options runtime --entitlements "$work/entitlements.plist")
 identity=${BLOODCAST_IDENTITY:--}
 timestamp=--timestamp
 [ "$identity" != - ] || timestamp=--timestamp=none

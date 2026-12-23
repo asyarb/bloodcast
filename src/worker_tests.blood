@@ -13,11 +13,11 @@ pub layer Broken: std.sys.Process {
     fn exit(code: u8) {}
 }
 
-priv fn finish(actions: [bloodcast.model.Action]) -> u64 needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.os.Libc, std.sys.ProcSys, bloodcast.mac.Names } fails { std.os.Errno } {
+priv fn finish(actions: [bloodcast.model.Action]) -> u64 needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.os.Libc, std.sys.ProcSys, bloodcast.mac.Names, bloodcast.system.Control } fails { std.os.Errno } {
     finish_jobs([.Perform { action, item: bloodcast.model.tests.app("Firefox"), query: "ff" } for action in actions])?
 }
 
-priv fn finish_jobs(move todo: Vec<bloodcast.worker.Job>) -> u64 needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.os.Libc, std.sys.ProcSys, bloodcast.mac.Names } fails { std.os.Errno } {
+priv fn finish_jobs(move todo: Vec<bloodcast.worker.Job>) -> u64 needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.os.Libc, std.sys.ProcSys, bloodcast.mac.Names, bloodcast.system.Control } fails { std.os.Errno } {
     let ends = std.sys.PipePair { read: -1, write: -1 }
     let _ = std.sys.ProcSys.pipe(mut ends)?
     let wake_in = std.os.from_raw(ends.read)
@@ -38,7 +38,7 @@ priv fn finish_jobs(move todo: Vec<bloodcast.worker.Job>) -> u64 needs { std.sys
 }
 
 test "opening and revealing both teach, and are on disk by the time the worker stops" {
-    provide { std.sys.MemFs, std.sys.Process.Test, std.sys.Clock.Fixed, std.sys.Stdio.Null, std.os.Libc, std.sys.ProcSys, bloodcast.mac.Names } {
+    provide { std.sys.MemFs, std.sys.Process.Test, std.sys.Clock.Fixed, std.sys.Stdio.Null, std.os.Libc, std.sys.ProcSys, bloodcast.mac.Names, bloodcast.system.tests.Obeys } {
         assert finish([.Open, .Reveal])? == 3
         let id = bloodcast.model.tests.app("Firefox").path
         assert bloodcast.history.load(DIR).standing("ff", id, 0) == bloodcast.history.Standing { picks: 1800, leads: 0, habit: 2000 }
@@ -46,14 +46,14 @@ test "opening and revealing both teach, and are on disk by the time the worker s
 }
 
 test "a launch that fails teaches nothing" {
-    provide { std.sys.MemFs, Broken, std.sys.Clock.Fixed, std.sys.Stdio.Null, std.os.Libc, std.sys.ProcSys, bloodcast.mac.Names } {
+    provide { std.sys.MemFs, Broken, std.sys.Clock.Fixed, std.sys.Stdio.Null, std.os.Libc, std.sys.ProcSys, bloodcast.mac.Names, bloodcast.system.tests.Obeys } {
         assert finish([.Open])? == 1
         assert !std.sys.Fs.exists(DIR)?
     }
 }
 
 test "a copied emoji is remembered under what was typed, and a web search leaves no trace" {
-    provide { std.sys.MemFs, std.sys.Process.Test, std.sys.Clock.Fixed, std.sys.Stdio.Null, std.os.Libc, std.sys.ProcSys, bloodcast.mac.Names } {
+    provide { std.sys.MemFs, std.sys.Process.Test, std.sys.Clock.Fixed, std.sys.Stdio.Null, std.os.Libc, std.sys.ProcSys, bloodcast.mac.Names, bloodcast.system.tests.Obeys } {
         let search = bloodcast.web.standard().item("private matter")
         assert finish_jobs([.Perform { action: .Open, item: search, query: "private matter" }])? == 0
         assert !std.sys.Fs.exists(DIR)?

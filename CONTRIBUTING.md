@@ -88,7 +88,7 @@ The code is in `src/`. Blood ignores `.blood` files outside it, without a warnin
 | `updates.blood` | What the newest release is, when to look, and what the settings say about installing it |
 | `search.blood`, `rank.blood`, `history.blood` | Combining results, ordering them, and learning from picks |
 | `apps.blood`, `files.blood`, `index.blood`, `find.blood`, `emoji.blood`, `web.blood`, `clipboard.blood` | What can be found |
-| `actions.blood` | Opening, showing in Finder, and searching the web |
+| `actions.blood`, `system.blood` | Opening, showing in Finder, searching the web, and system commands such as Restart |
 | `shim_mac.m`, `mac.blood` | The Objective-C code and its Blood declarations |
 | `*_tests.blood`, `*_bench.blood` | Tests and benchmarks, next to the code they cover |
 

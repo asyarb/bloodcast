@@ -1,0 +1,69 @@
+namespace bloodcast.system.tests
+
+pub layer Obeys: bloodcast.system.Control {
+    fn carry_out(command: bloodcast.system.Command) -> bloodcast.system.Answer { .Done }
+}
+
+priv layer NotAllowed: bloodcast.system.Control {
+    fn carry_out(command: bloodcast.system.Command) -> bloodcast.system.Answer { .NotAllowed }
+}
+
+priv layer OnlyLocks: bloodcast.system.Control {
+    fn carry_out(command: bloodcast.system.Command) -> bloodcast.system.Answer { if command is .LockScreen { .Done } else { .Failed } }
+}
+
+priv fn apps_and_commands(names: [str]) -> Vec<bloodcast.model.Item> {
+    let items = [bloodcast.model.tests.app(n) for n in names]
+    for c in bloodcast.system.ALL { items.push(c.item()) }
+    items
+}
+
+priv fn find(query: str, names: [str], paths: [str], h: bloodcast.history.History) -> Vec<str> {
+    let m = fuzzy.Matcher.new(.Insensitive)
+    let files = bloodcast.index.tests.index_of(paths)
+    [r.name.clone() for r in bloodcast.search.run(mut m, query, apps_and_commands(names), files, bloodcast.emoji.Table.empty(), h, 0)]
+}
+
+priv fn first(query: str) -> str { find(query, ["Safari", "Notes"], ["lock.txt", "logout.html", "restart.sh", "shutdown.md", "sleep.c"], bloodcast.history.History {})[0].clone() }
+
+test "each command is found by its name, in one word or two" {
+    for c in bloodcast.system.ALL {
+        assert first(c.name()) == c.name()
+        assert first(std.text.lower(c.name()).replace(" ", "")) == c.name()
+    }
+    assert first("log o") == "Log Out"
+    assert first("shutd") == "Shut Down"
+}
+
+test "an app that starts with what was typed comes before a command, and a file that does comes after" {
+    let h = bloodcast.history.History {}
+    assert find("sl", ["Slack"], ["slides.key"], h) == ["Slack", "Sleep", "slides.key"]
+}
+
+test "Enter in an empty field never ends the session, however often a command was used" {
+    let h = bloodcast.history.History {}
+    for c in bloodcast.system.ALL { h.record(bloodcast.history.Pick { query: "", id: c.item().path, at: 0 }) }
+    assert find("", ["Notes"], [], h).is_empty()
+}
+
+test "choosing a command hides the panel and hands it over, and Cmd+Enter does nothing" {
+    let s = bloodcast.model.tests.opened([])
+    s.set_apps(apps_and_commands([]))
+    s.update(.Edit { text: "restart" })
+    s.update(.Act { action: .Reveal })
+    assert s.requests.is_empty()
+    s.update(.Act { action: .Open })
+    assert s.phase is .Hidden
+    assert s.requests.len() == 1
+    assert s.requests[0].item == bloodcast.system.Command.Restart.item()
+}
+
+test "a command goes to macOS and not to a program, and says what went wrong" {
+    provide { std.sys.Process.Test, OnlyLocks } {
+        assert bloodcast.actions.perform(.Open, bloodcast.system.Command.LockScreen.item()) is .None
+        assert bloodcast.actions.perform(.Open, bloodcast.system.Command.Sleep.item()) == .Some("Could not sleep.")
+    }
+    provide { NotAllowed } {
+        assert bloodcast.system.perform(.ShutDown) == .Some("Could not shut down. Allow Bloodcast in System Settings > Privacy & Security > Automation.")
+    }
+}

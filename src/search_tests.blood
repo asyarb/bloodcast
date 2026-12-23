@@ -166,7 +166,7 @@ priv fn kind_name(k: bloodcast.model.ItemKind) -> str {
         .Emoji => "Emoji"
         .Symbol => "Symbol"
         .Web => "Web"
-        .Clipboard | .Clip | .Choice | .Settings | .Quit => "Clipboard"
+        .Clipboard | .Clip | .Choice | .Settings | .Quit | .System { .. } => "Clipboard"
     }
 }
 
