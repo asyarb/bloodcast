@@ -1,11 +1,9 @@
-/// Draws the settings window. What its controls do is in `bloodcast.setup`.
 namespace bloodcast.settings_view
 
 pub const W: f32 = 600.0
 pub const H: f32 = 660.0
 
-/// The title bar of macOS lies over the top of the window.
-const TITLE_H: f32 = 36.0
+const COVERED_BY_TITLE_BAR_H: f32 = 36.0
 const MARGIN: f32 = 20.0
 const PAD: f32 = 14.0
 const BUTTON_H: f32 = 24.0
@@ -32,7 +30,6 @@ struct Palette {
 
 fn rgb(dark: bool, in_light: u32, in_dark: u32) -> ui.Color { ui.Color.from_rgb(if dark { in_dark } else { in_light }, 1.0) }
 
-/// The colours of a settings window of macOS.
 fn palette(dark: bool) -> Palette {
     Palette {
         dark
@@ -55,7 +52,7 @@ pub fn draw(s: bloodcast.model.State, mut v: ui.View<bloodcast.model.Msg>) {
     keys(mut v)
     let window = v.style(ui.Style { bg: .Some(p.window) })
     v.col("window", ui.Box { h: .Fill, style: window }) { mut v =>
-        v.spacer("title", .Fill, .Fixed { pt: TITLE_H })
+        v.spacer("title", .Fill, .Fixed { pt: COVERED_BY_TITLE_BAR_H })
         v.scroll("scroll", ui.Box { h: .Fill }) { mut v =>
             v.col("content", ui.Box { gap: 18.0, pad: ui.Insets { left: MARGIN, top: 4.0, right: MARGIN, bottom: MARGIN } }) { mut v =>
                 top(mut v, s, p)
@@ -75,7 +72,6 @@ fn keys(mut v: ui.View<bloodcast.model.Msg>) {
     v.key(.Char { ch: ',' }, cmd, .Setup { msg: .Show })
 }
 
-/// What the user has to know first.
 fn top(mut v: ui.View<bloodcast.model.Msg>, s: bloodcast.model.State, p: Palette) {
     if !s.setup.trouble.is_empty() {
         group(mut v, "trouble", p) { mut v => trouble(mut v, s.setup.trouble, p) }
@@ -103,7 +99,7 @@ fn banner(mut v: ui.View<bloodcast.model.Msg>, b: bloodcast.setup.Banner, p: Pal
 fn shortcuts(mut v: ui.View<bloodcast.model.Msg>, s: bloodcast.model.State, p: Palette) {
     section(mut v, "shortcuts", "Shortcuts", p) { mut v =>
         row(mut v, "panel", "Open Bloodcast", "Works in any app. If another launcher uses it too, both open.", p) { mut v =>
-            if !s.settings.shortcut.is_same(bloodcast.keys.cmd_space()) { button(mut v, "standard", "Use ⌘Space", p, .UseCmdSpace) }
+            if !s.settings.shortcut.is_same_whatever_the_key_is_called(bloodcast.keys.cmd_space()) { button(mut v, "standard", "Use ⌘Space", p, .UseCmdSpace) }
             recorder(mut v, .Panel, s, p)
         }
         key_problem(mut v, .Panel, s, p)
@@ -130,7 +126,6 @@ fn key_problem(mut v: ui.View<bloodcast.model.Msg>, which: bloodcast.setup.Which
     note(mut v, "problem ${std.text.show(which)}", s.setup.key_problem, p.warning)
 }
 
-/// The shortcut, which a click replaces by the next one pressed.
 fn recorder(mut v: ui.View<bloodcast.model.Msg>, which: bloodcast.setup.Which, s: bloodcast.model.State, p: Palette) {
     let waits = s.setup.recording == .Some(which)
     let current = if which is .Panel { s.settings.shortcut.show_keys() } else { s.settings.clips_shortcut.show_keys() }
@@ -188,8 +183,7 @@ fn engines(mut v: ui.View<bloodcast.model.Msg>, s: bloodcast.model.State, p: Pal
 
 fn address(mut v: ui.View<bloodcast.model.Msg>, s: bloodcast.model.State, p: Palette) {
     let id = v.scope_id().child("address")
-    // The field shows its hint in its own text colour.
-    let ink: Option<ui.Color> = .Some(if s.setup.address.is_empty() { p.quiet } else { p.text })
+    let ink = bloodcast.view.field_ink(s.setup.address, p.quiet, p.text)
     let style = v.style(ui.Style {
         font: BODY
         pad: ui.Insets.xy(8.0, 5.0)
@@ -221,12 +215,12 @@ fn clipboard(mut v: ui.View<bloodcast.model.Msg>, s: bloodcast.model.State, p: P
         }
         if s.settings.clipboard && s.clips_loaded && !(s.access is .Allowed) {
             divider(mut v, "access line", p)
-            let about = if s.access is .Unasked {
+            let about = if s.access is .AsksAtFirstRead {
                 "The next time you copy something, macOS asks for permission. Allow it, and turn on Bloodcast there too."
             } else {
                 "Nothing new is kept until you turn on Bloodcast under Paste from Other Apps."
             }
-            row(mut v, "access", if s.access is .Unasked { "macOS has not allowed this yet" } else { "macOS does not allow this" }, about, p) { mut v =>
+            row(mut v, "access", if s.access is .AsksAtFirstRead { "macOS has not allowed this yet" } else { "macOS does not allow this" }, about, p) { mut v =>
                 button(mut v, "allow", "Open Privacy Settings", p, .Visit { place: .Pasteboard })
             }
         }
@@ -267,17 +261,15 @@ fn general(mut v: ui.View<bloodcast.model.Msg>, s: bloodcast.model.State, p: Pal
     }
 }
 
-/// Goes with `version` in `package.blood`; `build-app.sh` checks that.
 pub const VERSION: str = "0.1.0"
 
-/// A button that deletes something, and asks first.
 fn doom(mut v: ui.View<bloodcast.model.Msg>, what: bloodcast.setup.Doomed, label: str, s: bloodcast.model.State, p: Palette) {
+    let keeps_the_keyboard = "ask"
     if s.setup.doomed == .Some(what) {
-        // Under the same key, so the keyboard stays here and one press too many deletes nothing.
-        button(mut v, "ask", "Keep", p, .Spare)
+        button(mut v, keeps_the_keyboard, "Keep", p, .Spare)
         button(mut v, "really", if what is .Clips { "Delete All Now" } else { "Forget It Now" }, p, .Delete { what })
     } else {
-        button(mut v, "ask", label, p, .Doom { what })
+        button(mut v, keeps_the_keyboard, label, p, .Doom { what })
     }
 }
 
@@ -293,7 +285,6 @@ fn group(mut v: ui.View<bloodcast.model.Msg>, key: str, p: Palette, body: |mut u
     v.col(key, ui.Box { style }, body)
 }
 
-/// A setting: what it is on the left, with an explanation below, and its controls on the right.
 fn row(mut v: ui.View<bloodcast.model.Msg>, key: str, label: str, about: str, p: Palette, controls: |mut ui.View<bloodcast.model.Msg>| -> ()) {
     v.row(key, ui.Box { min_h: 42.0, align: .Center, gap: 10.0, pad: ui.Insets.xy(PAD, 9.0) }) { mut v =>
         v.col("words", ui.Box { gap: 2.0 }) { mut v =>
@@ -304,7 +295,6 @@ fn row(mut v: ui.View<bloodcast.model.Msg>, key: str, label: str, about: str, p:
     }
 }
 
-/// Text that wraps.
 fn line(mut v: ui.View<bloodcast.model.Msg>, key: str, text: str, font: ui.Font, color: ui.Color) {
     let style = v.style(ui.Style { font, color: .Some(color) })
     v.text_box(key, text, .Fill, .Hug, style)
@@ -343,14 +333,12 @@ fn button_for(mut v: ui.View<bloodcast.model.Msg>, key: str, label: str, p: Pale
     v.button_box(key, label, .Fixed { pt: v.measure_text(label, BODY) + 24.0 }, .Fixed { pt: BUTTON_H }, style, move msg)
 }
 
-/// A button whose label needs more words for a screen reader.
 fn small_button(mut v: ui.View<bloodcast.model.Msg>, key: str, label: str, meaning: str, p: Palette, move msg: bloodcast.setup.Msg) {
     let style = button_style(mut v, key, ui.Font { size_pt: 11.5, align: .Center }, p)
     v.button_box(key, label, .Fixed { pt: v.measure_text(label, BODY) + 22.0 }, .Fixed { pt: 20.0 }, style, .Setup { msg })
     v.describe(0, meaning)
 }
 
-/// A switch like those of macOS. `label` is only for screen readers: the row says it already.
 fn toggle(mut v: ui.View<bloodcast.model.Msg>, key: str, label: str, on: bool, p: Palette, move msg: bloodcast.setup.Msg) {
     let w: f32 = 38.0
     let h: f32 = 22.0

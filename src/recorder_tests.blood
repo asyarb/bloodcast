@@ -1,15 +1,11 @@
-/// Checks the clipboard against a made-up one, so no test touches the real one.
 namespace bloodcast.recorder.tests
 
-/// What the made-up clipboard answers. A file, because a layer cannot be changed from outside.
 @derive(Copy, Eq, std.Json)
 priv struct Board { count: i64, access: i32, answer: i64, access_after: i32 }
 
-/// Before a test says otherwise.
 const NEW: Board = Board { count: 0, access: 2, answer: 0, access_after: 2 }
 
 const BOARD: str = "/board"
-/// One line for every call that looks at contents.
 const CALLS: str = "/calls"
 
 priv fn set(b: Board) needs { std.sys.Fs } fails { std.sys.IoError } { std.sys.write_text(BOARD, std.json.encode(b))? }
@@ -40,14 +36,13 @@ priv fn reads() -> u64 needs { std.sys.Fs } { (std.sys.Fs.read_text(CALLS) ?? ""
 
 priv fn word(a: bloodcast.clipboard.Access) -> str {
     match a {
-        .Unasked => "Unasked"
-        .Asks => "Asks"
+        .AsksAtFirstRead => "Unasked"
+        .AsksAtEveryRead => "Asks"
         .Allowed => "Allowed"
         .Denied => "Denied"
     }
 }
 
-/// The outcomes of one check, in short.
 priv fn check(mut w: bloodcast.recorder.Watching, signs: bloodcast.recorder.Signs) -> Vec<str> needs { std.sys.Clock, bloodcast.recorder.Contents } {
     let text = std.bytes.Bytes.zeroed(bloodcast.clipboard.MAX_TEXT)
     let out: Vec<str> = []
@@ -103,14 +98,13 @@ test "Bloodcast's own copies are not read" {
         signs.own.store(1, .Release)
         assert check(mut w, signs).is_empty()
         assert reads() == 0
-        // The next copy is someone else's.
         set(Board { count: 2, access: 2, answer: 2, access_after: 2 })?
         assert check(mut w, signs) == ["1 xx"]
     }
 }
 
 test "nothing is read while macOS denies it or asks each time, and what was copied then stays unread" {
-    for (access, name) in [(3i32, "Denied"), (1i32, "Asks")] {
+    for (access, name) in [(bloodcast.mac.CLIP_ACCESS_DENIED, "Denied"), (bloodcast.mac.CLIP_ACCESS_ASKS_AT_EVERY_READ, "Asks")] {
         provide { std.sys.MemFs, std.sys.Clock.Fixed, MadeUp } {
             set(Board { count: 0, access, answer: 2, access_after: access })?
             let w = bloodcast.recorder.Watching.start(1)

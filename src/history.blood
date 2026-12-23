@@ -1,131 +1,101 @@
-/// What the user has picked: how much each item is used, and which item each query was used for.
-///
-/// Items are known by an opaque id, unique across every kind (an app's is its path), so this file knows
-/// nothing about apps. Recording and looking up are pure, with the time passed in as seconds since 1970.
-/// Only `load` and `save` touch the disk.
 namespace bloodcast.history
 
-/// One finished pick.
 @derive(Eq, Show)
 pub struct Pick {
-    /// What had been typed, exactly as typed. Empty when picked from the most-used list.
     pub query: str
     pub id: str
     pub at: u64
 }
 
-/// An item's uses, each counting for half as much after every `HALF_LIFE`, summed as of `at`.
 @derive(Copy, Eq, Show, std.Json)
 pub struct Use { pub weight: f64, pub at: u64 }
 
-/// How strongly a query means one item. Both numbers stay below `1 / (1 - KEEP)`.
 @derive(Eq, Show, std.Json)
 pub struct Link {
     pub id: str
-    /// From picks made with exactly this query.
     pub picks: f64
-    /// From picks made with a longer query that starts with this one.
     pub leads: f64
 }
 
 @derive(Default, Eq, Show, std.Json)
 pub struct Term {
     pub links: Vec<Link>
-    /// When the term was last used.
     pub at: u64
 }
 
 @derive(Eq, Show, std.Json)
 pub struct History {
     pub version: u64 = VERSION
-    /// By item id.
     pub uses: Map<str, Use> = Map.new()
-    /// By normalised query.
     pub terms: Map<str, Term> = Map.new()
 }
 
-/// What history says about one item for one query, in thousandths so that it can be compared exactly.
-/// Zero means nothing is known.
 @derive(Copy, Eq, Show)
 pub struct Standing { pub picks: u64 = 0, pub leads: u64 = 0, pub habit: u64 = 0 }
 
-/// A history file that is readable JSON but not one of ours.
 @derive(Copy)
 pub struct Damaged {}
 
-/// Goes up when an older Bloodcast could no longer read the file.
 pub const VERSION: u64 = 1
 
-/// Two weeks, in seconds. A single use is forgotten after about two months.
-const HALF_LIFE: f64 = 1209600.0
-/// Weights below this count as nothing.
+const DAY_S: f64 = 86400.0
+const HALF_LIFE_S: f64 = 14.0 * DAY_S
 const FORGOTTEN: f64 = 0.05
-/// How much of a term's older picks remains after a new one. The newest pick adds 1, so a second pick
-/// of something else wins over one old pick, while a well used term takes four in a row to change.
-const KEEP: f64 = 0.8
+const KEPT_OF_OLDER_PICKS: f64 = 0.8
 
 pub const MAX_USES: u64 = 1000
 pub const MAX_TERMS: u64 = 2000
-/// Items remembered for one term.
 pub const MAX_LINKS: u64 = 8
-/// Longer queries, in bytes, are pasted text rather than something to learn.
-pub const MAX_QUERY: u64 = 64
-/// Only this many first characters of a query lead up to it, so that one pick adds few terms.
+pub const LONGEST_TYPED_QUERY: u64 = 64
 pub const MAX_LEAD: u64 = 12
 
-/// Larger than a full history can be. A bigger file is not ours.
 const MAX_FILE: u64 = 16777216
 const FILE: str = "history.json"
 const DAMAGED: str = "history.damaged.json"
-/// Readable and writable by the user only: `0600`, and `0700` for the folder.
-const FILE_MODE: u32 = 384
-const DIR_MODE: u32 = 448
+const USER_READS_AND_WRITES: u32 = 6 * 8 * 8
+const USER_READS_WRITES_AND_ENTERS: u32 = 7 * 8 * 8
 
-/// `query` as it is remembered: small letters, no spaces around it, single spaces inside, and none after the prefix for
-/// emoji.
 pub fn normalise(query: str) -> str {
     let term = std.text.join(std.text.split_whitespace(std.text.lower(query)), " ")
     if term.starts_with(": ") { ":${term[2..]}" } else { term }
 }
 
-/// Learns from `pick`. Revealing an item in Finder is as much a pick as opening it.
 pub fn History.record(mut h: History, pick: Pick) {
     let weight = h.weight(pick.id, pick.at) + 1.0
     h.uses.insert(pick.id.clone(), Use { weight, at: pick.at })
     if h.uses.len() > MAX_USES { h.drop_oldest_use() }
 
     let query = normalise(pick.query)
-    if query.is_empty() || query.len() > MAX_QUERY { return }
+    if query.is_empty() || query.len() > LONGEST_TYPED_QUERY { return }
     let chars: u64 = 0
     for end in 1..query.len() {
         if !query.is_char_boundary(end) { continue }
         chars += 1
         if chars > MAX_LEAD { break }
-        // A query never ends in a space, so "visual " is not one that leads up to "visual studio".
         let lead = query[..end].clone()
-        if !lead.ends_with(" ") { h.link(lead, pick, false) }
+        let is_normalised = !lead.ends_with(" ")
+        if is_normalised { h.link(lead, pick, false) }
     }
     h.link(query, pick, true)
     while h.terms.len() > MAX_TERMS { h.drop_oldest_term() }
 }
 
-/// Strengthens what `term` says about the picked item, and weakens what it says about the others.
 priv fn History.link(mut h: History, term: str, pick: Pick, exact: bool) {
     let t = h.terms.take_or_default(term.clone())
     let known = false
     for l in mut t.links {
         let gain = if l.id == pick.id { 1.0 } else { 0.0 }
         known = known || l.id == pick.id
-        if exact { l.picks = l.picks * KEEP + gain } else { l.leads = l.leads * KEEP + gain }
+        if exact { l.picks = l.picks * KEPT_OF_OLDER_PICKS + gain } else { l.leads = l.leads * KEPT_OF_OLDER_PICKS + gain }
     }
     if !known {
         t.links.push(Link { id: pick.id.clone(), picks: if exact { 1.0 } else { 0.0 }, leads: if exact { 0.0 } else { 1.0 } })
     }
     t.links.retain { l => l.picks >= FORGOTTEN || l.leads >= FORGOTTEN }
     if t.links.len() > MAX_LINKS {
-        // The new link is last, so it is never the one dropped.
         let weakest: u64 = 0
-        for i in 1..t.links.len() - 1 {
+        let newest = t.links.len() - 1
+        for i in 1..newest {
             let a = t.links[i]
             let b = t.links[weakest]
             if a.picks < b.picks || (a.picks == b.picks && a.leads < b.leads) { weakest = i }
@@ -147,7 +117,6 @@ priv fn History.drop_oldest_use(mut h: History) {
     if oldest is .Some(o) { let _ = h.uses.remove(o.1) }
 }
 
-/// Drops the least recently used term, starting with those nobody has picked anything with.
 priv fn History.drop_oldest_term(mut h: History) {
     let oldest: Option<(bool, u64, str)> = .None
     let names = h.terms.keys_view()
@@ -164,18 +133,15 @@ priv fn History.drop_oldest_term(mut h: History) {
     if oldest is .Some(o) { let _ = h.terms.remove(o.2) }
 }
 
-/// The item's faded uses as of `now`. A clock that was set back does not make old uses grow.
 priv fn History.weight(h: History, id: str, now: u64) -> f64 {
     let .Some(u) = h.uses.get_view(id) else { return 0.0 }
     let age = if now > u.at { now - u.at } else { 0 }
-    let left = u.weight * std.f64.exp2(-(age.to_f64() / HALF_LIFE))
+    let left = u.weight * std.f64.exp2(-(age.to_f64() / HALF_LIFE_S))
     if left < FORGOTTEN { 0.0 } else { left }
 }
 
-/// How much `id` is used, in thousandths.
 pub fn History.habit(h: History, id: str, now: u64) -> u64 { thousandths(h.weight(id, now)) }
 
-/// What is known about `id` for `query`, which must be normalised.
 pub fn History.standing(h: History, query: str, id: str, now: u64) -> Standing {
     let s = Standing { habit: h.habit(id, now) }
     if h.terms.get_view(query) is .Some(t) {
@@ -191,7 +157,6 @@ pub fn History.standing(h: History, query: str, id: str, now: u64) -> Standing {
 
 priv fn thousandths(x: f64) -> u64 { std.f64.round(x * 1000.0).to_u64() }
 
-/// Where Bloodcast keeps its data: `chosen` if there is one, otherwise the usual place under `home`.
 pub fn data_dir(chosen: Option<str>, home: str) -> str {
     if chosen is .Some(dir) && !dir.is_empty() { return dir.clone() }
     std.path.join(home, "Library/Application Support/Bloodcast")
@@ -199,7 +164,6 @@ pub fn data_dir(chosen: Option<str>, home: str) -> str {
 
 pub fn encode(h: History) -> str { std.json.encode(h) }
 
-/// Fails on anything `encode` could not have written, including a version this Bloodcast does not know.
 pub fn decode(bytes: [u8]) -> History fails { std.json.Bad, Damaged } {
     let version = std.json.Cursor.new(bytes).field("version")?.as_u64()?
     if version != VERSION { fail Damaged {} }
@@ -213,11 +177,10 @@ pub fn decode(bytes: [u8]) -> History fails { std.json.Bad, Damaged } {
     h
 }
 
-/// More uses than anyone makes in a few weeks, and small enough to count in thousandths.
-priv fn is_weight(x: f64) -> bool { x >= 0.0 && x < 1000000000.0 }
+const MORE_USES_THAN_ANYONE_MAKES: f64 = 1000000000.0
 
-/// The history saved in `dir`. A missing file is a fresh start. One that cannot be read is moved aside, so
-/// that it is neither lost nor in the way, and history starts empty.
+priv fn is_weight(x: f64) -> bool { x >= 0.0 && x < MORE_USES_THAN_ANYONE_MAKES }
+
 pub fn load(dir: str) -> History needs { std.sys.Fs, std.sys.Stdio } {
     let path = std.path.join(dir, FILE)
     try {
@@ -239,7 +202,6 @@ pub fn load(dir: str) -> History needs { std.sys.Fs, std.sys.Stdio } {
     }
 }
 
-/// Moves the data file `name` out of the way, to `aside`.
 pub fn set_aside(dir: str, name: str, aside: str) needs { std.sys.Fs, std.sys.Stdio } {
     std.sys.Fs.rename(std.path.join(dir, name), std.path.join(dir, aside)) catch {
         std.sys.IoError { path, .. } => std.sys.Stdio.eprintln("bloodcast: could not set aside the damaged file at $path")
@@ -248,7 +210,6 @@ pub fn set_aside(dir: str, name: str, aside: str) needs { std.sys.Fs, std.sys.St
 
 pub fn save(h: History, dir: str) needs { std.sys.Fs } fails { std.sys.IoError } { replace_file(dir, FILE, encode(h))? }
 
-/// Deletes the saved history, also one that was set aside. `false` if some of it is still there.
 pub fn delete(dir: str) -> bool needs { std.sys.Fs } {
     let gone = true
     for name in [FILE, DAMAGED] {
@@ -257,14 +218,12 @@ pub fn delete(dir: str) -> bool needs { std.sys.Fs } {
     gone
 }
 
-/// Replaces a data file in one step: whatever happens, it is either the old one or the new one. Only the user can
-/// read it.
 pub fn replace_file(dir: str, name: str, bytes: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
     if !std.sys.Fs.exists(dir)? {
         std.sys.Fs.make_dir_all(std.path.parent(dir) ?? "/")?
-        std.sys.Fs.create_dir_mode(dir, DIR_MODE)?
+        std.sys.Fs.create_dir_mode(dir, USER_READS_WRITES_AND_ENTERS)?
     }
-    let f = std.sys.AtomicFile.create(std.path.join(dir, name), FILE_MODE)?
+    let f = std.sys.AtomicFile.create(std.path.join(dir, name), USER_READS_AND_WRITES)?
     f.write_all(bytes) catch {
         std.sys.IoError { kind, path } => {
             std.sys.AtomicFile.abort(move f)

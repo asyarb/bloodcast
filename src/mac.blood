@@ -1,95 +1,65 @@
-/// Calls into `shim_mac.m`.
 namespace bloodcast.mac
 
-/// For the main thread only.
+pub const REPORTS_QUIT: u8 = 'q'
+pub const REPORTS_OPENED_AGAIN: u8 = 'o'
+pub const REPORTS_OPEN_PANEL: u8 = 'p'
+pub const REPORTS_SHORTCUTS_MAY_HAVE_CHANGED: u8 = 's'
+pub const REPORTS_KEY_RECORDED: u8 = 'k'
+pub const REPORTS_FOLDER_CHOSEN: u8 = 'f'
+
+pub const LOGIN_NOT_AN_APP: i32 = -2
+pub const LOGIN_NOT_IN_APPLICATIONS_FOLDER: i32 = -1
+pub const LOGIN_OFF: i32 = 0
+pub const LOGIN_ON: i32 = 1
+pub const LOGIN_WAITS_FOR_USER_APPROVAL: i32 = 2
+
+pub const VISIT_KEYBOARD: i32 = 0
+pub const VISIT_FILES_AND_FOLDERS: i32 = 1
+pub const VISIT_PASTE_FROM_OTHER_APPS: i32 = 2
+pub const VISIT_LOGIN_ITEMS: i32 = 3
+
 pub extern service Shim {
-    /// Keeps the app out of the Dock from the start. Call before opening a window; `1` on success.
-    fn start_as_accessory() -> i32 = "bloodcast_start_as_accessory"
-
-    /// Makes open windows show and hide without the system animation.
-    fn stop_window_animations() = "bloodcast_stop_window_animations"
-
-    /// Does the slow part of the first key press ahead of time.
-    fn prepare_typing() = "bloodcast_prepare_typing"
-
-    /// `1` if no other copy uses the data folder `dir`. Otherwise asks that copy to show itself, and returns `0`.
-    fn be_the_only_copy(dir: [u8]) -> i32 = "bloodcast_be_the_only_copy"
-
-    /// Adds the menu bar icon. Writes a byte to `fd` whenever something happens that the main loop has to know; `shim_mac.m` lists them. Call once
-    /// a window is open.
-    fn report_to(fd: i32) = "bloodcast_report_to"
-
-    /// Writes the shortcuts that macOS uses itself into `out`, for `bloodcast.keys.read_system`, and returns the number of
-    /// bytes. Takes about 10 ms, and 60 the first time.
-    fn system_shortcuts(mut out: [u8]) -> u64 = "bloodcast_system_shortcuts"
-
-    /// While on, every key goes to `recorded_key` and nowhere else.
+    fn create_app_before_ui_does() -> i32 = "bloodcast_create_app_before_ui_does"
+    fn stop_animating_open_windows() = "bloodcast_stop_animating_open_windows"
+    fn look_up_keyboard_languages_before_first_key() = "bloodcast_look_up_keyboard_languages_before_first_key"
+    fn is_only_copy_or_show_the_other(data_dir: [u8]) -> i32 = "bloodcast_is_only_copy_or_show_the_other"
+    fn report_to_once_window_is_open(fd: i32) = "bloodcast_report_to_once_window_is_open"
+    fn enabled_system_shortcuts(mut records: [u8]) -> u64 = "bloodcast_enabled_system_shortcuts"
     fn record_keys(on: i32) = "bloodcast_record_keys"
-
-    /// Writes the last recorded key into `out`, in the same form as `system_shortcuts`.
-    fn recorded_key(mut out: [u8]) = "bloodcast_recorded_key"
-
-    /// Writes what is printed on `key` into `out` and returns its length, or `0` if it types nothing.
-    fn key_label(key: u32, mut out: [u8]) -> u64 = "bloodcast_key_label"
-
-    /// Brings the settings window to the front.
+    fn recorded_key(mut record: [u8]) = "bloodcast_recorded_key"
+    fn capital_on_key(key: u32, mut out: [u8]) -> u64 = "bloodcast_capital_on_key"
     fn raise_settings() = "bloodcast_raise_settings"
-
-    /// Lets the user choose a folder, starting in `start`.
-    fn choose_folder(start: [u8]) = "bloodcast_choose_folder"
-
-    /// Writes the path of the chosen folder into `out` and returns its length.
-    fn chosen_folder(mut out: [u8]) -> u64 = "bloodcast_chosen_folder"
-
-    /// Whether macOS starts Bloodcast at login: `0` no, `1` yes, `2` not until the user allows it, `-1` this copy is not in
-    /// an Applications folder, `-2` it is not an app.
+    fn choose_folder_to_leave_out(start: [u8]) = "bloodcast_choose_folder_to_leave_out"
+    fn chosen_folder(mut path: [u8]) -> u64 = "bloodcast_chosen_folder"
     fn login_state() -> i32 = "bloodcast_login_state"
-
-    /// Turns that on or off. Writes what went wrong into `out` and returns its length, or `0`.
-    fn set_login(on: i32, mut out: [u8]) -> u64 = "bloodcast_set_login"
-
-    /// Opens a page of System Settings: `0` keyboard, `1` files and folders, `2` paste from other apps, `3` login items.
-    fn visit(place: i32) = "bloodcast_visit"
-
-    /// `1` if macOS is set to its dark appearance now.
+    fn set_login_or_explain(on: i32, mut problem: [u8]) -> u64 = "bloodcast_set_login_or_explain"
+    fn visit(page: i32) = "bloodcast_visit"
     fn is_dark() -> i32 = "bloodcast_is_dark"
 }
 
-/// Safe on any thread.
 pub shareable extern service Names {
-    /// Writes the name Finder shows for `path` into `out` as UTF-8 and returns its length, or `0` if it
-    /// does not fit.
-    fn display_name(path: [u8], mut out: [u8]) -> u64 = "bloodcast_display_name"
+    fn finder_name(path: [u8], mut out: [u8]) -> u64 = "bloodcast_finder_name"
 }
 
-/// Folders on the disk. Safe on any thread.
 pub shareable extern service Disk {
-    /// Writes a record for each item in the folder `path` into `out`; `bloodcast.files` reads them. Returns the
-    /// number of bytes, or a negative error number: `ERANGE` if `out` is too small.
-    fn list_folder(path: [u8], mut out: [u8]) -> i64 = "bloodcast_list_folder"
-
-    /// Starts collecting the folders that change below the real path `root`. `1` on success. Call once.
-    fn watch_start(root: [u8]) -> i32 = "bloodcast_watch_start"
-
-    /// Sleeps until folders have changed, writes them into `out`, and returns the number of bytes. For one thread.
-    fn watch_next(mut out: [u8]) -> u64 = "bloodcast_watch_next"
-
-    /// Makes `watch_next` return without a change.
+    fn list_folder(path: [u8], mut records: [u8]) -> i64 = "bloodcast_list_folder"
+    fn watch_start_once(real_root: [u8]) -> i32 = "bloodcast_watch_start_once"
+    fn watch_next(mut records: [u8]) -> u64 = "bloodcast_watch_next"
     fn watch_wake() = "bloodcast_watch_wake"
 }
 
-/// The clipboard of macOS. `count` is safe on any thread; the rest is for the one thread that watches the clipboard.
+pub const CLIP_TRY_AGAIN_LATER: i64 = -1
+pub const CLIP_TEXT_NOT_HANDED_OVER: i64 = -2
+
+pub const CLIP_ACCESS_NOT_KNOWN_YET: i32 = -1
+pub const CLIP_ACCESS_ASKS_AT_FIRST_READ: i32 = 0
+pub const CLIP_ACCESS_ASKS_AT_EVERY_READ: i32 = 1
+pub const CLIP_ACCESS_ALLOWED: i32 = 2
+pub const CLIP_ACCESS_DENIED: i32 = 3
+
 pub shareable extern service Clipboard {
-    /// How many times the contents have changed. Needs no permission.
-    fn count() -> i64 = "bloodcast_clip_count"
-
-    /// `0` if macOS will ask the user at the first read, `1` if at every read, `2` if reading is allowed, `3` if denied.
-    fn access() -> i32 = "bloodcast_clip_access"
-
-    /// Passes over what is there now without looking at it.
+    fn count_on_any_thread() -> i64 = "bloodcast_clip_count_on_any_thread"
+    fn access_last_seen_by_main_thread() -> i32 = "bloodcast_clip_access_last_seen_by_main_thread"
     fn skip() = "bloodcast_clip_skip"
-
-    /// Writes the text copied since the last `skip` or `read` into `out` and returns its length: `0` if there is nothing to
-    /// keep, `-1` to try again later, `-2` if macOS refused. Can take as long as the user or the other app does.
-    fn read(mut out: [u8]) -> i64 = "bloodcast_clip_read"
+    fn read_may_wait_for_user(mut out: [u8]) -> i64 = "bloodcast_clip_read_may_wait_for_user"
 }

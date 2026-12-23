@@ -1,4 +1,3 @@
-/// Time to search every emoji and symbol. Run with `blood bench`.
 namespace bloodcast.emoji.bench
 
 priv fn search_for(mut b: std.perf.Bencher, query: str) -> u64 {
@@ -15,7 +14,6 @@ pub fn bench_prefix_alone(mut b: std.perf.Bencher) -> u64 { search_for(mut b, ":
 
 pub fn bench_one_letter(mut b: std.perf.Bencher) -> u64 { search_for(mut b, ":s") }
 
-/// The part that every ordinary search pays.
 pub fn bench_ordinary(mut b: std.perf.Bencher) -> u64 { search_for(mut b, "heart") }
 
 pub fn bench_reading_the_table(mut b: std.perf.Bencher) -> u64 {

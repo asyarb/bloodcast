@@ -1,19 +1,15 @@
-/// Web searches: the search engines, and turning a query into an address. No I/O.
 namespace bloodcast.web
 
 @derive(Eq, Show)
 pub struct Engine {
     pub name: str
-    /// The address of the results, with `MARK` where the query goes.
     pub template: str
 }
 
 pub const MARK: str = "{query}"
 
-/// The one that is used until another is chosen.
 pub fn standard() -> Engine { engines()[0].clone() }
 
-/// The engines to choose from, starting with the standard one.
 pub fn engines() -> Vec<Engine> {
     [
         Engine { name: "Google", template: "https://www.google.com/search?q={query}" }
@@ -22,21 +18,17 @@ pub fn engines() -> Vec<Engine> {
     ]
 }
 
-/// Stands for the user's own engine in the settings.
 pub const CUSTOM: str = "Custom"
 
 const MAX_ADDRESS: u64 = 2000
 
-/// Many programs write the place of the query like this, so it is understood too.
-const OTHER_MARK: str = "%s"
+const MARK_IN_OTHER_PROGRAMS: str = "%s"
 
-/// What the user typed as the address of a search engine, tidied up.
 pub fn tidy(typed: str) -> str {
     let t = typed.trim()
-    if t.contains(MARK) { t.clone() } else { t.replace(OTHER_MARK, MARK) }
+    if t.contains(MARK) { t.clone() } else { t.replace(MARK_IN_OTHER_PROGRAMS, MARK) }
 }
 
-/// Why the tidy `address` cannot be used, or `""`.
 pub fn problem(address: str) -> str {
     let example = "For example: https://example.com/search?q=$MARK"
     if address.is_empty() { return example }
@@ -53,14 +45,13 @@ pub fn problem(address: str) -> str {
         }
     }
     let host = rest[..end]
-    // Otherwise what is typed would decide which site is asked.
-    if host.contains(MARK) { return "$MARK has to come after the name of the site." }
+    let query_decides_which_site_is_asked = host.contains(MARK)
+    if query_decides_which_site_is_asked { return "$MARK has to come after the name of the site." }
     if host.is_empty() || host.starts_with(".") || host.starts_with(":") || host.contains("@") { return "The name of the site is missing or not valid." }
     if !address.contains(MARK) { return "Put $MARK where your search goes. $example" }
     ""
 }
 
-/// The user's own engine, named after its site.
 pub fn custom(address: str) -> Engine {
     let rest = address[(address.find("://") ?? 0) + 3..]
     let end = rest.find("/") ?? rest.len()
@@ -68,14 +59,11 @@ pub fn custom(address: str) -> Engine {
     Engine { name: if name.starts_with("www.") { name[4..].clone() } else { name.clone() }, template: address.clone() }
 }
 
-/// Search engines refuse addresses of more than about 8,000 bytes. What does not fit is left out.
-const MAX_ENCODED: u64 = 6000
+const REFUSED_BY_SEARCH_ENGINES: u64 = 8000
+const MAX_ENCODED: u64 = REFUSED_BY_SEARCH_ENGINES - MAX_ADDRESS
 
-/// How many characters of the query the result shows.
 const MAX_SHOWN: u64 = 60
 
-/// The address to open. Everything except letters, digits and `-._~` is encoded, so nothing in the query can change
-/// what the address means.
 pub fn Engine.url(e: Engine, query: str) -> str {
     let encoded = ""
     for c in query.trim().chars() {
@@ -89,7 +77,6 @@ pub fn Engine.url(e: Engine, query: str) -> str {
     e.template.replace(MARK, encoded)
 }
 
-/// The result that searches the web for `query`.
 pub fn Engine.item(e: Engine, query: str) -> bloodcast.model.Item {
     let shown = ""
     let count: u64 = 0

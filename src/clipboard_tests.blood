@@ -4,7 +4,6 @@ const DIR: str = "/data/Bloodcast"
 const FOLDER: str = "/data/Bloodcast/clipboard.noindex"
 const DAY: u64 = 86400000
 
-/// The clips after these texts are copied, one a second, the last one at `now`.
 pub fn copied(texts: [str], now: u64) -> bloodcast.clipboard.Clips {
     let c = bloodcast.clipboard.Clips {}
     for i in 0..texts.len() { let _ = c.add(texts[i], now - (texts.len() - 1 - i) * 1000) }
@@ -74,7 +73,6 @@ test "items go after thirty days, and not before" {
     assert c.expire(9000 + 30 * DAY).is_empty()
     assert c.expire(9001 + 30 * DAY).len() == 1
     assert texts_of(c) == ["newer"]
-    // Copying it again starts its time anew.
     let _ = c.add("newer", 20 * DAY)
     assert c.expire(49 * DAY).is_empty()
 }
@@ -121,7 +119,6 @@ test "what is saved is what is loaded, in the same order" {
         assert bloodcast.clipboard.load(DIR, 6000) == c
         assert do_all([.Clear])
         assert !std.sys.Fs.exists(FOLDER)?
-        // Clearing nothing, and removing what is gone, are not failures.
         assert do_all([.Clear, .Remove { name: "1-2.clip" }])
     }
 }
@@ -136,7 +133,6 @@ test "the limits hold for what was saved, too" {
         assert c.items.len() == 500
         assert c.items[0].text == "item 509"
         assert bloodcast.clipboard.count(DIR) == 500
-        // While the history is off, nothing is loaded, but the time limit still holds.
         bloodcast.clipboard.sweep(DIR, 1000 + 400 + 30 * DAY)
         assert bloodcast.clipboard.count(DIR) == 110
         assert bloodcast.clipboard.load(DIR, 40 * DAY).items.is_empty()
@@ -156,7 +152,6 @@ test "a damaged item is set aside, and the others stay" {
         }
         std.sys.Fs.write("$FOLDER/$bad", [255, 254])?
         std.sys.write_text("$FOLDER/nonsense.clip", "x")?
-        // What an interrupted save leaves behind goes, because nobody could ever delete it otherwise.
         std.sys.write_text("$FOLDER/.$bad.123.tmp", "half of a te")?
         assert texts_of(bloodcast.clipboard.load(DIR, 10000)) == ["three", "one"]
         assert std.sys.Fs.list(FOLDER)?.len() == 4
@@ -177,7 +172,6 @@ test "stopping between the two halves of moving an item to the top loses nothing
     }
 }
 
-/// The permissions of the folder and of an item.
 priv fn modes(dir: str) -> (u16, u16) needs { std.sys.Fs } fails { std.sys.IoError } {
     let clip = bloodcast.clipboard.Clip.new("made up", 1000)
     let _ = bloodcast.clipboard.carry_out(.Write { name: clip.name(), text: "made up" }, dir)

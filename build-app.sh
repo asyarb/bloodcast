@@ -1,8 +1,4 @@
 #!/bin/bash
-# Builds build/Bloodcast.app from this checkout. Installs nothing and changes nothing outside the checkout.
-#
-# Signs ad hoc, which needs no account. BLOODCAST_IDENTITY=<name or hash> signs with that certificate instead, and with a
-# secure timestamp from Apple, as notarization requires.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -26,8 +22,6 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp bloodcast "$app/Contents/MacOS/Bloodcast"
 cp assets/icon/Bloodcast.icns LICENSE THIRD-PARTY-NOTICES.txt "$app/Contents/Resources/"
 
-# The layered icon, for the dark, clear and tinted appearances of macOS 26 and later. Only a full Xcode can compile it.
-# Without it the icon is still right, but always looks the same.
 icon_name=
 if xcrun --find actool >/dev/null 2>&1; then
     mkdir "$work/icon"
@@ -67,11 +61,11 @@ cat >"$app/Contents/Info.plist" <<PLIST
 PLIST
 plutil -lint -s "$app/Contents/Info.plist"
 
-# Always with the hardened runtime, so that a build of your own behaves like a released one.
+same_as_a_release=(--options runtime)
 identity=${BLOODCAST_IDENTITY:--}
 timestamp=--timestamp
 [ "$identity" != - ] || timestamp=--timestamp=none
-codesign --force --options runtime "$timestamp" --sign "$identity" --identifier com.asyarb.bloodcast "$app"
+codesign --force "${same_as_a_release[@]}" "$timestamp" --sign "$identity" --identifier com.asyarb.bloodcast "$app"
 codesign --verify --strict "$app"
 
 rm -rf build/Bloodcast.app

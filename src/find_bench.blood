@@ -1,10 +1,8 @@
-/// Query time on a made-up index of 200,000 entries, more than a real home folder holds. Run with `blood bench`.
 namespace bloodcast.find.bench
 
 const WORDS: [str; 40] = ["report", "budget", "index", "main", "component", "photo", "IMG", "notes", "draft", "final", "server", "client", "test", "utils", "config", "readme", "invoice", "summary", "design", "assets", "icon", "layout", "schema", "model", "view", "controller", "service", "helper", "types", "data", "export", "import", "travel", "recipe", "music", "video", "archive", "backup", "meeting", "agenda"]
 const EXT: [str; 12] = [".pdf", ".ts", ".tsx", ".md", ".png", ".jpg", ".json", ".txt", ".docx", ".rs", ".css", ".html"]
 
-/// `n` made-up files and folders, the same ones each time.
 priv fn synthetic(n: u64) -> bloodcast.index.Index {
     let ix = bloodcast.index.Index.new("/Users/me", 0)
     let r: u64 = 88172645463325252
@@ -30,13 +28,12 @@ const ENTRIES: u64 = 200000
 priv fn search_for(mut b: std.perf.Bencher, query: str) -> u64 {
     let ix = synthetic(ENTRIES)
     let m = fuzzy.Matcher.new(.Insensitive)
-    let q = bloodcast.find.Query.new(query) ?? return 0
+    let q = bloodcast.find.Query.of_normalised(query) ?? return 0
     let found: u64 = 0
     while b.step() { found += bloodcast.find.best(mut m, q, ix, 1780000000).len() }
     found
 }
 
-/// The slowest kind of query: two letters that many names contain, and few start with.
 pub fn bench_two_letters(mut b: std.perf.Bencher) -> u64 { search_for(mut b, "il") }
 
 pub fn bench_word_start(mut b: std.perf.Bencher) -> u64 { search_for(mut b, "rep") }

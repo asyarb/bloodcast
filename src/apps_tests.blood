@@ -1,4 +1,3 @@
-/// Discovery, on a file system in memory.
 namespace bloodcast.apps.tests
 
 const HOME: str = "/Users/me"

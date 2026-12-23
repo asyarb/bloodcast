@@ -1,18 +1,11 @@
-/// Builds the index of the home folder, brings it up to date with the disk, and saves it between runs.
 namespace bloodcast.files
 
-/// What stays out of the index, besides hidden items. Data, so that settings can add to it.
 @derive(Eq, Show)
 pub struct Rules {
-    /// Folders left out by path, relative to the home folder.
     pub paths: Vec<str>
-    /// Names of folders that only tools write to, left out everywhere. Compared without regard to case.
     pub names: Vec<str>
-    /// Names left out only inside a project, because people use them for folders of their own too.
-    pub project_names: Vec<str>
-    /// A folder with one of these in it is a project.
+    pub names_only_inside_projects: Vec<str>
     pub project_marks: Vec<str>
-    /// Extensions of folders that macOS shows as one item.
     pub bundles: Vec<str>
 }
 
@@ -23,7 +16,7 @@ pub fn Rules.standard() -> Rules {
             "node_modules", "bower_components", "jspm_packages", "__pycache__", "site-packages", "virtualenv", "venv"
             "Pods", "Carthage", "DerivedData", "CMakeFiles", "elm-stuff"
         ]
-        project_names: ["build", "dist", "out", "target", "vendor", "obj", "deps", "_build", "coverage"]
+        names_only_inside_projects: ["build", "dist", "out", "target", "vendor", "obj", "deps", "_build", "coverage"]
         project_marks: [
             ".git", ".hg", ".svn", "package.json", "Cargo.toml", "go.mod", "pyproject.toml", "setup.py", "requirements.txt"
             "Makefile", "CMakeLists.txt", "meson.build", "pom.xml", "build.gradle", "build.gradle.kts", "composer.json"
@@ -39,12 +32,11 @@ pub fn Rules.standard() -> Rules {
     }
 }
 
-/// Changes with the rules, so that an index made under other rules is not used.
 pub fn Rules.fingerprint(r: Rules) -> u64 {
     let h = std.hash.Xxh64.new(0)
     h.update(listed(r.paths))
     h.update(listed(r.names))
-    h.update(listed(r.project_names))
+    h.update(listed(r.names_only_inside_projects))
     h.update(listed(r.project_marks))
     h.update(listed(r.bundles))
     h.finish()
@@ -52,22 +44,16 @@ pub fn Rules.fingerprint(r: Rules) -> u64 {
 
 priv fn listed(names: Vec<str>) -> str { "${std.text.join(names, "/")}//" }
 
-/// Folders that macOS asks the user about before an app may look inside. The first scan leaves them for last, so
-/// that everything else can be found while the question is open.
-pub const GUARDED: [str; 3] = ["Desktop", "Documents", "Downloads"]
+pub const MACOS_ASKS_BEFORE_OPENING: [str; 3] = ["Desktop", "Documents", "Downloads"]
 
-/// A folder whose contents changed. With `below`, anything under it may have changed too.
 @derive(Eq, Show)
 pub struct Changed { pub path: str, pub below: bool }
 
 priv enum Listing {
     Found { items: Vec<bloodcast.index.Found> }
-    /// There is no such folder any more.
     Missing
-    /// macOS or the folder's permissions do not let us look.
     Refused
-    /// Something else went wrong, which may pass.
-    Failed
+    FailedForNow
 }
 
 priv const ENOENT: i64 = 2
@@ -75,11 +61,9 @@ priv const EPERM: i64 = 1
 priv const EACCES: i64 = 13
 priv const ENOTDIR: i64 = 20
 priv const ERANGE: i64 = 34
-/// The size of a record before its name; `shim_mac.m` describes the rest.
-priv const RECORD: u64 = 12
+priv const RECORD_BEFORE_NAME: u64 = 12
 priv const LARGEST_LISTING: u64 = 268435456
 
-/// The items in `path` that belong in the index, in no useful order.
 priv fn list(path: str, root: str, rules: Rules) -> Listing needs { bloodcast.mac.Disk } {
     let size: u64 = 32768
     loop {
@@ -87,10 +71,10 @@ priv fn list(path: str, root: str, rules: Rules) -> Listing needs { bloodcast.ma
         let got = bloodcast.mac.Disk.list_folder(path, mut out.slice_mut(0, size))
         if got >= 0 { return .Found { items: choose(out.view_of()[..got.to_u64()], path, root, rules) } }
         match -got {
-            ERANGE => if size < LARGEST_LISTING { size *= 8 } else { return .Failed }
+            ERANGE => if size < LARGEST_LISTING { size *= 8 } else { return .FailedForNow }
             ENOENT | ENOTDIR => return .Missing
             EPERM | EACCES => return .Refused
-            _ => return .Failed
+            _ => return .FailedForNow
         }
     }
 }
@@ -99,15 +83,15 @@ priv fn choose(records: [u8], path: str, root: str, rules: Rules) -> Vec<bloodca
     let out: Vec<bloodcast.index.Found> = []
     let project = false
     loop (at: u64 = 0) {
-        if at + RECORD > records.len() { break }
-        let end = at + RECORD + std.bytes.load_u16_le(records, at + 10).to_u64()
-        let name = std.text.from_utf8_lossy(records[at + RECORD..end])
+        if at + RECORD_BEFORE_NAME > records.len() { break }
+        let end = at + RECORD_BEFORE_NAME + std.bytes.load_u16_le(records, at + 10).to_u64()
+        let name = std.text.from_utf8_lossy(records[at + RECORD_BEFORE_NAME..end])
         project = project || rules.project_marks.contains(name) || name.ends_with(".xcodeproj")
         let hidden = records[at + 1] != 0 || name.starts_with(".")
         if !hidden && !name.is_empty() && !name.contains("\n") {
             let kind: bloodcast.index.Kind = match records[at] {
                 0 => .File
-                2 => .Closed
+                2 => .OtherDisk
                 _ => if is_bundle(name, rules) { .Bundle } else { .Folder }
             }
             let changed = std.bytes.load_u32_le(records, at + 2)
@@ -125,7 +109,7 @@ priv fn choose(records: [u8], path: str, root: str, rules: Rules) -> Vec<bloodca
 }
 
 priv fn is_excluded(name: str, project: bool, here: [str], rules: Rules) -> bool {
-    here.any { h => h == name } || is_among(name, rules.names) || (project && is_among(name, rules.project_names))
+    here.any { h => h == name } || is_among(name, rules.names) || (project && is_among(name, rules.names_only_inside_projects))
 }
 
 priv fn is_among(name: str, list: [str]) -> bool { list.any { n => n.len() == name.len() && std.text.eq_ignore_ascii_case(n, name) } }
@@ -135,23 +119,20 @@ priv fn is_bundle(name: str, rules: Rules) -> bool {
     dot > 0 && is_among(name[dot + 1..].clone(), rules.bundles)
 }
 
-/// Reads the whole home folder, whose real path is `root`, except below the top-level folders in `later`.
 pub fn scan(root: str, rules: Rules, later: [str]) -> bloodcast.index.Index needs { bloodcast.mac.Disk, std.tasks.Tasks } {
     let ix = bloodcast.index.Index.new(root, 0)
     fill(mut ix, [0], rules, later)
     ix
 }
 
-/// Which of the folders that macOS guards cannot be looked into. Those that the user left out do not count.
 pub fn refused(root: str, rules: Rules) -> Vec<str> needs { bloodcast.mac.Disk } {
     let out: Vec<str> = []
-    for name in GUARDED { if !rules.paths.contains(name) && list(std.path.join(root, name), root, rules) is .Refused { out.push(name.clone()) } }
+    for name in MACOS_ASKS_BEFORE_OPENING { if !rules.paths.contains(name) && list(std.path.join(root, name), root, rules) is .Refused { out.push(name.clone()) } }
     out
 }
 
-/// Adds everything below these folders, which must have nothing in the index yet.
-priv fn fill(mut ix: bloodcast.index.Index, folders: [u32], rules: Rules, later: [str]) needs { bloodcast.mac.Disk, std.tasks.Tasks } {
-    let todo = folders.to_vec()
+priv fn fill(mut ix: bloodcast.index.Index, empty_folders: [u32], rules: Rules, later: [str]) needs { bloodcast.mac.Disk, std.tasks.Tasks } {
+    let todo = empty_folders.to_vec()
     while !todo.is_empty() {
         let listings = std.tasks.par_map_dynamic(todo, 8) { id => list(ix.path(id.to_u64()), ix.root, rules) }
         let next: Vec<u32> = []
@@ -166,10 +147,8 @@ priv fn fill(mut ix: bloodcast.index.Index, folders: [u32], rules: Rules, later:
     }
 }
 
-/// How much a date must move, in seconds, to be worth a change. A log that grows all day is not news.
-priv const DATE_MATTERS: u32 = 3600
+priv const IGNORED_DATE_CHANGE_S: u32 = 3600
 
-/// Compares these folders with the disk, brings `ix` up to date, and returns what it did.
 pub fn sync(
     mut ix: bloodcast.index.Index,
     changed: [Changed],
@@ -179,7 +158,6 @@ pub fn sync(
     let found = ix.resolve(paths)
     let dirty: Set<u32> = Set.new()
     for i in 0..changed.len() {
-        // Not in the index: left out by the rules, or new, and then the folder it is in has changed as well.
         let .Some(id) = found[i] else { continue }
         if changed[i].below {
             for f in ix.folders_below(id) { let _ = dirty.insert(f) }
@@ -197,7 +175,7 @@ pub fn sync(
         let items: Vec<bloodcast.index.Found> = match listings[i] {
             .Found { items } => items.clone()
             .Refused => []
-            .Failed => continue
+            .FailedForNow => continue
             .Missing => {
                 if folders[i] != 0 { change.gone.push(folders[i]) }
                 continue
@@ -215,14 +193,14 @@ pub fn sync(
                 continue
             }
             let f = items[n]
-            if f.kind != ix.kind(e) || (f.kind is .Folder && f.node != ix.node(e)) {
-                // Another item took its name, and with a folder its contents changed too.
+            let another_took_its_name = f.kind != ix.kind(e) || (f.kind is .Folder && f.node != ix.node(e))
+            if another_took_its_name {
                 change.gone.push(id)
                 continue
             }
             known[n] = true
             let was = ix.changed_at(e)
-            if std.num.max(was, f.changed) - std.num.min(was, f.changed) >= DATE_MATTERS { change.touched.push((id, f.changed)) }
+            if std.num.max(was, f.changed) - std.num.min(was, f.changed) >= IGNORED_DATE_CHANGE_S { change.touched.push((id, f.changed)) }
         }
         for n in 0..items.len() { if !known[n] { arrivals.push((folders[i], items[n].clone())) } }
     }
@@ -240,7 +218,6 @@ pub fn sync(
     change
 }
 
-/// Reads what `watch_next` wrote.
 pub fn read_changed(records: [u8]) -> Vec<Changed> {
     let out: Vec<Changed> = []
     loop (at: u64 = 0) {
@@ -251,18 +228,14 @@ pub fn read_changed(records: [u8]) -> Vec<Changed> {
     }
 }
 
-/// An index file that is not whole, not ours, or made for another folder, rules or version.
 @derive(Copy)
 pub struct Unusable {}
 
-/// Goes up when the layout of the file changes.
 priv const VERSION: u32 = 1
 priv const MAGIC: u32 = 0x78646c42
 priv const FILE: str = "files.index"
 priv const MAX_FILE: u64 = 1073741824
 
-/// The index as bytes: a header, the real path of home, then each field of every entry, and a checksum. What can be
-/// worked out from these is left out.
 pub fn encode(ix: bloodcast.index.Index, rules: Rules) -> std.bytes.Bytes {
     let out = std.bytes.Bytes.with_capacity(64 + ix.root.len() + ix.len() * 13 + ix.names().len())
     out.push_u32_le(MAGIC)
@@ -281,7 +254,6 @@ pub fn encode(ix: bloodcast.index.Index, rules: Rules) -> std.bytes.Bytes {
     out
 }
 
-/// Fails on anything `encode` could not have written for this folder and these rules.
 pub fn decode(bytes: [u8], root: str, rules: Rules) -> bloodcast.index.Index fails { Unusable } {
     let header: u64 = 24
     if bytes.len() < header + 4 { fail Unusable {} }
@@ -311,8 +283,6 @@ pub fn decode(bytes: [u8], root: str, rules: Rules) -> bloodcast.index.Index fai
     ix
 }
 
-/// The index saved in `dir`, or `.None` if there is none that can be used. It can always be made again, so a bad
-/// one is not worth keeping.
 pub fn load(dir: str, root: str, rules: Rules) -> Option<bloodcast.index.Index> needs { std.sys.Fs } {
     try {
         let bytes = std.sys.Fs.read_regular_bounded(std.path.join(dir, FILE), MAX_FILE)?

@@ -1,17 +1,18 @@
-/// Startup, and the loop that connects the window, the state and the background worker.
 namespace bloodcast
 
 @derive(Copy, Eq)
 enum Win {
     Panel
-    /// Exists only while it is open: with two windows, `ui.app.Runner` wakes up every 16 ms.
     Settings
 }
 
-/// How long to wait for unfinished launches when quitting.
+const EXIT_OK: u8 = 0
+const EXIT_WITHOUT_PIPES_OR_SIGNALS: u8 = 1
+const EXIT_WITHOUT_WINDOW: u8 = 2
+const EXIT_SHOWN_IN_DOCK: u8 = 3
+
 const QUIT_LIMIT_S: i64 = 3
 
-/// How round the glass is.
 const CORNER: f32 = 18.0
 
 fn panel_spec(s: bloodcast.model.State) -> ui.app.WindowSpec {
@@ -40,22 +41,20 @@ fn draw(w: Win, s: bloodcast.model.State, mut v: ui.View<bloodcast.model.Msg>) {
     }
 }
 
-/// `0` also if another copy is running already, which then shows its settings. `1` if the wake-up pipes or signals are
-/// unavailable, `2` if the window is, `3` if the app could not be kept out of the Dock.
 pub fn main() -> u8 {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.tasks.PoolTasks, ui.WindowHost, bloodcast.mac.Shim, bloodcast.mac.Names, bloodcast.mac.Disk, bloodcast.mac.Clipboard, bloodcast.recorder.General } {
         let home = std.sys.Env.var("HOME") ?? "/"
         let dir = bloodcast.history.data_dir(std.sys.Env.var("BLOODCAST_DATA"), home)
-        if bloodcast.mac.Shim.be_the_only_copy(dir) != 1 {
+        if bloodcast.mac.Shim.is_only_copy_or_show_the_other(dir) != 1 {
             std.sys.Stdio.eprintln("bloodcast: already running, so its settings are shown instead")
-            return 0
+            return EXIT_OK
         }
-        if bloodcast.mac.Shim.start_as_accessory() != 1 { return 3 }
+        if bloodcast.mac.Shim.create_app_before_ui_does() != 1 { return EXIT_SHOWN_IN_DOCK }
         let ends = std.sys.PipePair { read: -1, write: -1 }
-        let _ = std.sys.ProcSys.pipe(mut ends) catch { std.os.Errno { .. } => return 1 }
+        let _ = std.sys.ProcSys.pipe(mut ends) catch { std.os.Errno { .. } => return EXIT_WITHOUT_PIPES_OR_SIGNALS }
         let reports = std.sys.PipePair { read: -1, write: -1 }
-        let _ = std.sys.ProcSys.pipe(mut reports) catch { std.os.Errno { .. } => return 1 }
-        let signals = std.sys.Signals.open([.Int, .Term, .Hup]) catch { std.sys.IoError { .. } => return 1 }
+        let _ = std.sys.ProcSys.pipe(mut reports) catch { std.os.Errno { .. } => return EXIT_WITHOUT_PIPES_OR_SIGNALS }
+        let signals = std.sys.Signals.open([.Int, .Term, .Hup]) catch { std.sys.IoError { .. } => return EXIT_WITHOUT_PIPES_OR_SIGNALS }
         let wake_in = std.os.from_raw(ends.read)
         let wake_out = std.os.from_raw(ends.write)
         let report_in = std.os.from_raw(reports.read)
@@ -69,13 +68,12 @@ pub fn main() -> u8 {
         let chores = std.sync.Channel.new<bloodcast.clipboard.Chore>(0)
         let orders = std.sync.Channel.new<bloodcast.recorder.Order>(0)
         let signs = bloodcast.recorder.Signs.new()
-        let code: u8 = 0
+        let code = EXIT_OK
         scope {
             let watcher = fork { bloodcast.worker.watch_apps(results, wake_out, home) }
             let indexer = fork { bloodcast.worker.watch_files(results, wake_out, home, dir, wishes) }
-            // Two, so that one slow launch does not hold up the next.
-            let first = fork { bloodcast.worker.run(jobs, results, wake_out, home, store) }
-            let second = fork { bloodcast.worker.run(jobs, results, wake_out, home, store) }
+            let launcher = fork { bloodcast.worker.run(jobs, results, wake_out, home, store) }
+            let launcher_while_the_first_waits = fork { bloodcast.worker.run(jobs, results, wake_out, home, store) }
             let recorder = fork { bloodcast.recorder.watch(orders, results, wake_out, signs) }
             let keeper = fork { bloodcast.recorder.keep(chores, results, wake_out, dir, signs) }
             let s = bloodcast.model.State {
@@ -85,20 +83,17 @@ pub fn main() -> u8 {
             }
             s.set_settings(move settings)
             code = run_ui(mut s, jobs, results, chores, orders, signs, wishes, homes, wake_in, report_in, report_out, signals)
-            // The workers finish what was already asked of them, so a pick made just before quitting is saved,
-            // but a launch that hangs does not keep the app alive.
             std.sync.Channel.close(jobs)
             std.sync.Channel.close(chores)
-            let limit = fork {
+            let quit_even_if_a_launch_hangs = fork {
                 std.sys.Clock.sleep(std.time.seconds(QUIT_LIMIT_S))
                 std.sys.Process.exit(code)
             }
-            std.tasks.Task.join_ok(move first)
-            std.tasks.Task.join_ok(move second)
+            std.tasks.Task.join_ok(move launcher)
+            std.tasks.Task.join_ok(move launcher_while_the_first_waits)
             std.tasks.Task.join_ok(move keeper)
-            // The watchers sleep until something changes, so waiting for them could take forever.
-            std.sys.Process.exit(code)
-            std.tasks.Task.join_ok(move limit)
+            exit_while_watchers_sleep(code)
+            std.tasks.Task.join_ok(move quit_even_if_a_launch_hangs)
             std.tasks.Task.join_ok(move watcher)
             std.tasks.Task.join_ok(move indexer)
             std.tasks.Task.join_ok(move recorder)
@@ -113,10 +108,12 @@ pub fn main() -> u8 {
         std.os.close_quiet(move wake_out)
         std.os.close_quiet(move report_in)
         std.os.close_quiet(move report_out)
-        std.sys.Signals.close(move signals) catch { std.sys.IoError { .. } => return 1 }
+        std.sys.Signals.close(move signals) catch { std.sys.IoError { .. } => return EXIT_WITHOUT_PIPES_OR_SIGNALS }
         code
     }
 }
+
+fn exit_while_watchers_sleep(code: u8) needs { std.sys.Process } { std.sys.Process.exit(code) }
 
 fn run_ui(
     mut s: bloodcast.model.State,
@@ -153,16 +150,16 @@ fn run_ui(
         if std.sys.Signals.poll_fd(signals) is .Some(fd) { sh.fd(fd.raw_fd(), .Quit) }
     }, draw, bloodcast.view.update) {
         if !started {
-            if !r.is_open(.Panel) { return 2 }
-            bloodcast.mac.Shim.report_to(report_to.borrow().raw_fd())
+            if !r.is_open(.Panel) { return EXIT_WITHOUT_WINDOW }
+            bloodcast.mac.Shim.report_to_once_window_is_open(report_to.borrow().raw_fd())
             bloodcast.setup.set_taken(mut s, taken())
-            s.setup.switched = false
-            bloodcast.mac.Shim.stop_window_animations()
-            bloodcast.mac.Shim.prepare_typing()
+            s.setup.shortcut_became_free = false
+            bloodcast.mac.Shim.stop_animating_open_windows()
+            bloodcast.mac.Shim.look_up_keyboard_languages_before_first_key()
             set_glass(mut r, s.dark)
             started = true
-            // Without this, someone who starts Bloodcast for the first time would see nothing at all.
-            if !s.settings.welcomed { bloodcast.setup.show(mut s) }
+            let first_start = !s.settings.welcomed
+            if first_start { bloodcast.setup.show(mut s) }
         }
         if s.asked {
             s.asked = false
@@ -186,39 +183,39 @@ fn run_ui(
         held.claim(mut r, mut s)
         run_errands(jobs, wishes, homes, mut r, mut s)
         if s.setup.open { look(mut r, mut s) }
-        if s.setup.raise && r.is_open(.Settings) {
-            s.setup.raise = false
+        if s.setup.bring_to_front && r.is_open(.Settings) {
+            s.setup.bring_to_front = false
             bloodcast.mac.Shim.raise_settings()
         }
         if s.phase is .Opening {
             follow_appearance(mut r, mut s)
             s.now = bloodcast.worker.now()
             place(mut r, mut s)
-            // The watcher cannot see a folder being created, only changes inside one it already had.
-            let _ = jobs.send(.ScanApps)
+            find_apps_in_folders_created_since(jobs)
         }
     }
     hand_over(jobs, chores, signs, mut r, mut s)
     run_errands(jobs, wishes, homes, mut r, mut s)
-    0
+    EXIT_OK
 }
 
-/// Reads what the shim has to report.
+fn find_apps_in_folders_created_since(jobs: std.sync.Channel<bloodcast.worker.Job>) { let _ = jobs.send(.ScanApps) }
+
 fn answer(reports: std.os.Fd, homes: [str], mut s: bloodcast.model.State) needs { std.os.Libc, bloodcast.mac.Shim } {
     let buf: [u8; 64] = [0; 64]
     let len = reports.read(mut buf) catch { std.os.Errno { .. } => 0 }
     for what in buf[..len] {
         match what {
-            'q' => s.quitting = true
-            'o' => bloodcast.setup.show(mut s)
-            'p' => if s.phase is .Hidden { s.update(.Toggle) }
-            's' => bloodcast.setup.set_taken(mut s, taken())
-            'k' => {
-                let record: [u8; 6] = [0; 6]
-                bloodcast.mac.Shim.recorded_key(mut record)
-                for k in bloodcast.keys.read_system(record[..]) { bloodcast.setup.pressed(mut s, bloodcast.keys.Shortcut { name: label(k), ..k.clone() }) }
+            bloodcast.mac.REPORTS_QUIT => s.quitting = true
+            bloodcast.mac.REPORTS_OPENED_AGAIN => bloodcast.setup.show(mut s)
+            bloodcast.mac.REPORTS_OPEN_PANEL => if s.phase is .Hidden { s.update(.Toggle) }
+            bloodcast.mac.REPORTS_SHORTCUTS_MAY_HAVE_CHANGED => bloodcast.setup.set_taken(mut s, taken())
+            bloodcast.mac.REPORTS_KEY_RECORDED => {
+                let record = std.bytes.Bytes.zeroed(bloodcast.keys.RECORD)
+                bloodcast.mac.Shim.recorded_key(mut record.slice_mut(0, bloodcast.keys.RECORD))
+                for k in bloodcast.keys.read_system(record.view_of()) { bloodcast.setup.pressed(mut s, bloodcast.keys.Shortcut { name: label(k), ..k.clone() }) }
             }
-            'f' => {
+            bloodcast.mac.REPORTS_FOLDER_CHOSEN => {
                 let path: [u8; 4096] = [0; 4096]
                 let end = bloodcast.mac.Shim.chosen_folder(mut path)
                 bloodcast.setup.exclude(mut s, std.text.from_utf8_lossy(path[..end]), homes)
@@ -228,21 +225,22 @@ fn answer(reports: std.os.Fd, homes: [str], mut s: bloodcast.model.State) needs 
     }
 }
 
-/// What to call the key of a shortcut.
 fn label(k: bloodcast.keys.Shortcut) -> str needs { bloodcast.mac.Shim } {
     if !k.name.is_empty() { return k.name.clone() }
     let buf: [u8; 32] = [0; 32]
-    let len = bloodcast.mac.Shim.key_label(k.key, mut buf)
+    let len = bloodcast.mac.Shim.capital_on_key(k.key, mut buf)
     if len > 0 { std.text.from_utf8_lossy(buf[..len]) } else { "Key ${k.key}" }
 }
 
+const MOST_SYSTEM_SHORTCUTS: u64 = 1000
+
 fn taken() -> Vec<bloodcast.keys.Shortcut> needs { bloodcast.mac.Shim } {
-    let records = std.bytes.Bytes.zeroed(6000)
-    let len = bloodcast.mac.Shim.system_shortcuts(mut records.slice_mut(0, 6000))
+    let size = MOST_SYSTEM_SHORTCUTS * bloodcast.keys.RECORD
+    let records = std.bytes.Bytes.zeroed(size)
+    let len = bloodcast.mac.Shim.enabled_system_shortcuts(mut records.slice_mut(0, size))
     bloodcast.keys.read_system(records.view_of()[..len])
 }
 
-/// Notices what the user changes in macOS while the settings window is open.
 fn look(mut r: ui.app.Runner<Win, bloodcast.model.Msg>, mut s: bloodcast.model.State) needs { ui.WindowHost, bloodcast.mac.Shim } {
     if s.setup.look is .Not { return }
     let fully = s.setup.look is .Fully
@@ -255,15 +253,14 @@ fn look(mut r: ui.app.Runner<Win, bloodcast.model.Msg>, mut s: bloodcast.model.S
 
 fn login() -> bloodcast.setup.Login needs { bloodcast.mac.Shim } {
     match bloodcast.mac.Shim.login_state() {
-        1 => .On
-        2 => .Unapproved
-        0 => .Off
-        -1 => .NotInstalled
+        bloodcast.mac.LOGIN_ON => .On
+        bloodcast.mac.LOGIN_WAITS_FOR_USER_APPROVAL => .Unapproved
+        bloodcast.mac.LOGIN_OFF => .Off
+        bloodcast.mac.LOGIN_NOT_IN_APPLICATIONS_FOLDER => .NotInstalled
         _ => .NotAnApp
     }
 }
 
-/// Does what the settings window asked for.
 fn run_errands(
     jobs: std.sync.Channel<bloodcast.worker.Job>,
     wishes: std.sync.Mutex<bloodcast.worker.Wishes>,
@@ -273,12 +270,12 @@ fn run_errands(
 ) needs { bloodcast.mac.Shim, bloodcast.mac.Disk } {
     for errand in std.mem.replace(mut s.setup.errands, []) {
         match errand {
-            .ChooseFolder => bloodcast.mac.Shim.choose_folder(homes[0])
+            .ChooseFolder => bloodcast.mac.Shim.choose_folder_to_leave_out(homes[0])
             .Visit { place } => bloodcast.mac.Shim.visit(match place {
-                .Keyboard => 0
-                .Files => 1
-                .Pasteboard => 2
-                .LoginItems => 3
+                .Keyboard => bloodcast.mac.VISIT_KEYBOARD
+                .Files => bloodcast.mac.VISIT_FILES_AND_FOLDERS
+                .Pasteboard => bloodcast.mac.VISIT_PASTE_FROM_OTHER_APPS
+                .LoginItems => bloodcast.mac.VISIT_LOGIN_ITEMS
             })
             .ForgetUsage => { let _ = jobs.send(.Forget) }
             .Reindex => {
@@ -288,7 +285,7 @@ fn run_errands(
             }
             .SetLogin { on } => {
                 let buf: [u8; 512] = [0; 512]
-                let len = bloodcast.mac.Shim.set_login(if on { 1 } else { 0 }, mut buf)
+                let len = bloodcast.mac.Shim.set_login_or_explain(if on { 1 } else { 0 }, mut buf)
                 s.setup.login = login()
                 s.setup.login_problem = std.text.from_utf8_lossy(buf[..len])
                 r.invalidate(.Settings)
@@ -297,7 +294,6 @@ fn run_errands(
     }
 }
 
-/// Takes over the light or dark appearance of macOS.
 fn follow_appearance(mut r: ui.app.Runner<Win, bloodcast.model.Msg>, mut s: bloodcast.model.State) needs { ui.WindowHost, bloodcast.mac.Shim } {
     let dark = bloodcast.mac.Shim.is_dark() == 1
     if dark == s.dark { return }
@@ -305,10 +301,6 @@ fn follow_appearance(mut r: ui.app.Runner<Win, bloodcast.model.Msg>, mut s: bloo
     set_glass(mut r, dark)
 }
 
-/// Does what the user asked for, and passes on what the clipboard history has to save. Copies here, because the clipboard
-/// belongs to the window's thread, and gives the rest to the workers. A copy is learned from here too. A result from a
-/// worker would come within milliseconds, and a panel drawn that soon after hiding takes a second to open again; see
-/// "Drawing while hidden" in docs/PLATFORM.md.
 fn hand_over(
     jobs: std.sync.Channel<bloodcast.worker.Job>,
     chores: std.sync.Channel<bloodcast.clipboard.Chore>,
@@ -318,23 +310,17 @@ fn hand_over(
 ) needs { ui.WindowHost, std.sys.Clock, bloodcast.mac.Clipboard } {
     for request in std.mem.replace(mut s.requests, []) {
         if request.item.kind is .Emoji | .Symbol {
-            if copy(request.item.path, signs, mut r) { learn(request, jobs, mut s) } else {
+            if copy(request.item.path, signs, mut r) { learn_without_drawing_hidden_panel(request, jobs, mut s) } else {
                 s.report("Could not copy ${request.item.name}.")
             }
             continue
         }
         if request.item.kind is .Clip {
-            // The history is private: nothing about it is learned, and a message never says which item it was.
-            let text = if s.clips.find(request.item.path) is .Some(i) { s.clips.items[i].text.clone() } else { "" }
-            if !text.is_empty() && copy(text, signs, mut r) {
-                s.chores.append_move(s.clips.add(text, bloodcast.recorder.now_ms()))
-            } else {
-                s.report("Could not copy this item.")
-            }
+            copy_private_clip(request.item.path, signs, mut r, mut s)
             continue
         }
         if request.item.kind is .Clipboard | .Settings {
-            learn(request, jobs, mut s)
+            learn_without_drawing_hidden_panel(request, jobs, mut s)
             continue
         }
         let _ = jobs.send(.Perform { action: request.action, item: request.item.clone(), query: request.query.clone() })
@@ -342,27 +328,41 @@ fn hand_over(
     for chore in move std.mem.replace(mut s.chores, []) { let _ = chores.send(move chore) }
 }
 
-/// Learns from a request that the main loop has carried out itself.
-fn learn(request: bloodcast.model.Request, jobs: std.sync.Channel<bloodcast.worker.Job>, mut s: bloodcast.model.State) needs { std.sys.Clock } {
+fn learn_without_drawing_hidden_panel(request: bloodcast.model.Request, jobs: std.sync.Channel<bloodcast.worker.Job>, mut s: bloodcast.model.State) needs { std.sys.Clock } {
     let pick = bloodcast.history.Pick { query: request.query.clone(), id: request.item.path.clone(), at: bloodcast.worker.now() }
     s.learn(pick)
-    let _ = jobs.send(.Save { pick })
+    let _ = jobs.send(.SaveLearnedPick { pick })
 }
 
-/// Copies `text`, and marks the copy as Bloodcast's own, so that the clipboard history does not read it back. `false` if
-/// macOS refuses.
+const PRIVATE_COPY_FAILED: str = "Could not copy this item."
+
+fn copy_private_clip(
+    id: str,
+    signs: bloodcast.recorder.Signs,
+    mut r: ui.app.Runner<Win, bloodcast.model.Msg>,
+    mut s: bloodcast.model.State,
+) needs { ui.WindowHost, std.sys.Clock, bloodcast.mac.Clipboard } {
+    let text = if s.clips.find(id) is .Some(i) { s.clips.items[i].text.clone() } else { "" }
+    if !text.is_empty() && copy(text, signs, mut r) {
+        s.chores.append_move(s.clips.add(text, bloodcast.recorder.now_ms()))
+    } else {
+        s.report(PRIVATE_COPY_FAILED)
+    }
+}
+
 fn copy(text: str, signs: bloodcast.recorder.Signs, mut r: ui.app.Runner<Win, bloodcast.model.Msg>) -> bool needs { ui.WindowHost, bloodcast.mac.Clipboard } {
     let copied = false
     signs.own.store(bloodcast.recorder.COPYING, .Release)
     let _ = r.with_window(.Panel) { mut w => copied = w.clipboard_write(text) }
-    signs.own.store(bloodcast.mac.Clipboard.count(), .Release)
+    signs.own.store(bloodcast.mac.Clipboard.count_on_any_thread(), .Release)
     copied
 }
 
-/// Puts the system's glass behind the panel. The tint keeps text readable over any wallpaper.
+const TINT_READABLE_OVER_ANY_WALLPAPER: f32 = 0.7
+
 fn set_glass(mut r: ui.app.Runner<Win, bloodcast.model.Msg>, dark: bool) needs { ui.WindowHost } {
     let knobs = ui.GlassKnobs {
-        tint_alpha: 0.7
+        tint_alpha: TINT_READABLE_OVER_ANY_WALLPAPER
         tint_rgb: if dark { 0x1c1c1e } else { 0xf5f5f7 }
         appearance: if dark { .Dark } else { .Light }
         ..ui.GlassKnobs.glass(.Regular, CORNER)
@@ -370,30 +370,23 @@ fn set_glass(mut r: ui.app.Runner<Win, bloodcast.model.Msg>, dark: bool) needs {
     let _ = r.with_window(.Panel) { mut w => let _ = w.set_glass(knobs) }
 }
 
-/// The shortcuts that macOS passes on to Bloodcast now. No other app can use them meanwhile.
 struct Held {
     panel: Option<bloodcast.keys.Shortcut> = .None
     clips: Option<bloodcast.keys.Shortcut> = .None
     recording: bool = false
 }
 
-/// Claims the shortcuts that the settings ask for, and gives back the others. macOS does not refuse one just because
-/// another app has claimed it too: then both respond.
+const CHOSEN_THEN_STANDARD_THEN_NONE: u64 = 3
+
 fn Held.claim(mut h: Held, mut r: ui.app.Runner<Win, bloodcast.model.Msg>, mut s: bloodcast.model.State) needs { ui.WindowHost, bloodcast.mac.Shim } {
     let recording = !(s.setup.recording is .None)
     if recording != h.recording {
         h.recording = recording
         bloodcast.mac.Shim.record_keys(if recording { 1 } else { 0 })
     }
-    // At most the chosen shortcut and Option+Space are tried in turn.
-    for _ in 0..3 {
+    for _ in 0..CHOSEN_THEN_STANDARD_THEN_NONE {
         let (panel, clips) = s.claims()
-        if clips != h.clips {
-            // Before the panel's, which may be about to take over these keys.
-            let ok = register(mut r, bloodcast.view.CLIPS_HOTKEY, clips)
-            h.clips = clips
-            if !ok { bloodcast.setup.blocked_clips(mut s) }
-        }
+        h.free_or_claim_clips_keys_before_panel_takes_them(clips, mut r, mut s)
         if panel == h.panel { return }
         let ok = register(mut r, bloodcast.view.TOGGLE_HOTKEY, panel)
         h.panel = panel.clone()
@@ -402,7 +395,18 @@ fn Held.claim(mut h: Held, mut r: ui.app.Runner<Win, bloodcast.model.Msg>, mut s
     }
 }
 
-/// `false` if macOS refuses.
+fn Held.free_or_claim_clips_keys_before_panel_takes_them(
+    mut h: Held,
+    clips: Option<bloodcast.keys.Shortcut>,
+    mut r: ui.app.Runner<Win, bloodcast.model.Msg>,
+    mut s: bloodcast.model.State,
+) needs { ui.WindowHost } {
+    if clips == h.clips { return }
+    let ok = register(mut r, bloodcast.view.CLIPS_HOTKEY, clips)
+    h.clips = clips.clone()
+    if !ok { bloodcast.setup.blocked_clips(mut s) }
+}
+
 fn register(mut r: ui.app.Runner<Win, bloodcast.model.Msg>, id: u32, wanted: Option<bloodcast.keys.Shortcut>) -> bool needs { ui.WindowHost } {
     let ok = true
     let _ = r.with_window(.Panel) { mut w =>
@@ -415,7 +419,6 @@ fn register(mut r: ui.app.Runner<Win, bloodcast.model.Msg>, id: u32, wanted: Opt
     ok
 }
 
-/// Puts the panel on the display with the pointer.
 fn place(mut r: ui.app.Runner<Win, bloodcast.model.Msg>, mut s: bloodcast.model.State) needs { ui.WindowHost } {
     let display: Option<ui.DisplayMetrics> = .None
     let _ = r.with_window(.Panel) { mut w => display = w.display_at_pointer() }
@@ -427,7 +430,6 @@ fn place(mut r: ui.app.Runner<Win, bloodcast.model.Msg>, mut s: bloodcast.model.
     }
 }
 
-/// Empties the wake-up pipe, so it can fire again.
 fn drain(wake: std.os.Fd) needs { std.os.Libc } {
     let buf: [u8; 64] = [0; 64]
     let _ = wake.read(mut buf) catch { std.os.Errno { .. } => 0 }
@@ -437,18 +439,18 @@ fn collect(results: std.sync.Channel<bloodcast.worker.Outcome>, mut s: bloodcast
     loop {
         let outcome = results.try_recv()
         match move outcome {
-            .Ok(.Apps { items }) => if s.apps != items || !s.loaded { s.set_apps(move items) }
+            .Ok(.Apps { items }) => if s.apps != items || !s.apps_arrived { s.set_apps(move items) }
             .Ok(.Files { index }) => s.set_files(move index)
             .Ok(.FilesChanged { change }) => s.change_files(change)
             .Ok(.History { history }) => s.set_history(move history)
             .Ok(.Picked { pick }) => s.learn(pick)
             .Ok(.Failed { message }) => s.report(message)
-            .Ok(.Saved { count }) => s.saved = count
+            .Ok(.Saved { count }) => s.saved_while_off = count
             .Ok(.Refused { names }) => s.set_refused(names)
             .Ok(.Clips { clips }) => s.set_clips(move clips)
             .Ok(.Copied { epoch, text, at }) => s.copied(epoch, text, at)
             .Ok(.Access { access }) => s.set_access(access)
-            .Ok(.Saving { works }) => s.saving = works
+            .Ok(.Saving { works }) => s.last_copy_was_saved = works
             .Err(_) => return
         }
     }

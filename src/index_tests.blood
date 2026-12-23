@@ -1,9 +1,7 @@
-/// The index by itself, without a disk.
 namespace bloodcast.index.tests
 
 pub const HOME: str = "/Users/me"
 
-/// An index of these paths below home, whose folders are added as needed. A path that ends in `/` is a folder.
 pub fn index_of(paths: [str]) -> bloodcast.index.Index {
     let ix = bloodcast.index.Index.new(HOME, 0)
     for p in paths { let _ = add(mut ix, p, 0) }
@@ -28,7 +26,6 @@ pub fn add(mut ix: bloodcast.index.Index, path: str, changed: u32) -> u32 {
     folder
 }
 
-/// Every path that is not gone, sorted.
 pub fn paths(ix: bloodcast.index.Index) -> Vec<str> {
     let out: Vec<str> = []
     for id in 1..ix.len() { if !ix.is_gone(id) { out.push(ix.path(id)[HOME.len() + 1..].clone()) } }

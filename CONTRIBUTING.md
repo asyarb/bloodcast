@@ -68,6 +68,9 @@ sign with a Developer ID instead, see [Signing](docs/PLATFORM.md#signing).
 | `blood test` | Runs the tests. They need no window, and write only to temporary folders |
 | `blood bench` | Measures searching. Run it before and after changing search code |
 
+Say what the code means with names, types and tests: `blood test` fails on a comment, unless its line ends with the address of
+an open [issue of Blood](https://github.com/anomalyco/blood/issues) that it is about.
+
 All of the first three must succeed before a change is merged. The tests cannot cover the real shortcut, focus,
 permission prompts or displays, so try those [by hand](docs/PLATFORM.md#still-to-check-by-hand) if you touch them.
 

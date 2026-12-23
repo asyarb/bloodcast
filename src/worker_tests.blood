@@ -1,9 +1,7 @@
-/// Runs the worker loop over jobs that were queued before the app quit.
 namespace bloodcast.worker.tests
 
 const DIR: str = "/data/Bloodcast"
 
-/// A `Process` whose every command fails, as `open` does for a damaged app.
 pub layer Broken: std.sys.Process {
     fn run_status(cmd: std.sys.Command) -> std.sys.Output fails { std.sys.IoError } {
         std.sys.Output { status: .Code { code: 1 }, stdout: "", stderr: "It is damaged." }
@@ -19,7 +17,6 @@ priv fn finish(actions: [bloodcast.model.Action]) -> u64 needs { std.sys.Fs, std
     finish_jobs([.Perform { action, item: bloodcast.model.tests.app("Firefox"), query: "ff" } for action in actions])?
 }
 
-/// Takes the queued jobs, with the queue already closed, and returns how many messages reached the main loop.
 priv fn finish_jobs(move todo: Vec<bloodcast.worker.Job>) -> u64 needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.os.Libc, std.sys.ProcSys, bloodcast.mac.Names } fails { std.os.Errno } {
     let ends = std.sys.PipePair { read: -1, write: -1 }
     let _ = std.sys.ProcSys.pipe(mut ends)?
@@ -42,7 +39,6 @@ priv fn finish_jobs(move todo: Vec<bloodcast.worker.Job>) -> u64 needs { std.sys
 
 test "opening and revealing both teach, and are on disk by the time the worker stops" {
     provide { std.sys.MemFs, std.sys.Process.Test, std.sys.Clock.Fixed, std.sys.Stdio.Null, std.os.Libc, std.sys.ProcSys, bloodcast.mac.Names } {
-        // The saved history first, then each pick.
         assert finish([.Open, .Reveal])? == 3
         let id = bloodcast.model.tests.app("Firefox").path
         assert bloodcast.history.load(DIR).standing("ff", id, 0) == bloodcast.history.Standing { picks: 1800, leads: 0, habit: 2000 }
@@ -61,8 +57,15 @@ test "a copied emoji is remembered under what was typed, and a web search leaves
         let search = bloodcast.web.standard().item("private matter")
         assert finish_jobs([.Perform { action: .Open, item: search, query: "private matter" }])? == 0
         assert !std.sys.Fs.exists(DIR)?
-        // Only the saved history is announced: the main loop has learned from the copy already.
-        assert finish_jobs([.Save { pick: bloodcast.history.Pick { query: ": Rocket", id: "🚀", at: 0 } }])? == 1
+        assert finish_jobs([.SaveLearnedPick { pick: bloodcast.history.Pick { query: ": Rocket", id: "🚀", at: 0 } }])? == 1
         assert bloodcast.history.load(DIR).standing(":rocket", "🚀", 0).picks == 1000
     }
+}
+
+test "watching rests ten times as long as it worked, but long enough to gather small changes and never over five seconds" {
+    let ms: u64 = 1000000
+    assert bloodcast.worker.rest_after(0) == 300 * ms
+    assert bloodcast.worker.rest_after(100 * ms) == 1000 * ms
+    assert bloodcast.worker.rest_after(500 * ms) == 5000 * ms
+    assert bloodcast.worker.rest_after(std.u64.MAX) == 5000 * ms
 }

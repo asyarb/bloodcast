@@ -4,7 +4,6 @@ pub fn app(name: str) -> bloodcast.model.Item {
     bloodcast.model.Item { kind: .App, name: name.clone(), path: "/Applications/$name.app", detail: "/Applications" }
 }
 
-/// An open panel with these apps installed.
 pub fn opened(names: [str]) -> bloodcast.model.State {
     let s = bloodcast.model.State {}
     s.set_apps([app(n) for n in names])
@@ -253,7 +252,6 @@ test "files are found once the index arrives, and follow its changes while the p
     assert names_of(s) == ["plan.txt", "Search Google for \"plan\""]
 }
 
-/// An open panel that has finished looking through these apps, no files, and the emoji.
 priv fn ready(names: [str]) -> bloodcast.model.State {
     let s = opened(names)
     s.emoji = bloodcast.emoji.Table.standard()
@@ -288,7 +286,6 @@ test "the web is not offered while apps or files are still loading, and Enter th
     s.update(.Edit { text: "plan" })
     s.update(.Act { action: .Open })
     assert s.requests.is_empty() && s.phase is .Open
-    // Everything is loaded now, and there is no match after all. Enter was meant for a file.
     s.set_files(bloodcast.index.Index.empty())
     assert names_of(s) == ["Search Google for \"plan\""]
     s.update(.Act { action: .Open })
@@ -338,7 +335,6 @@ test "emoji are copied with Enter, and Cmd+Enter does nothing for them or the we
 
 const NOON: u64 = 1000000
 
-/// An open panel with the clipboard history on and these texts in it, the newest last.
 priv fn with_clips(texts: [str]) -> bloodcast.model.State {
     let s = ready(["Alpha"])
     s.now = NOON
@@ -349,7 +345,6 @@ priv fn with_clips(texts: [str]) -> bloodcast.model.State {
     s
 }
 
-/// Goes down to the choice called `name` and picks it.
 priv fn choose(mut s: bloodcast.model.State, name: str) {
     for _ in 0..s.results.len() { if s.results[s.selected].name != name { s.update(.Down) } }
     assert s.results[s.selected].name == name
@@ -382,7 +377,6 @@ test "the shortcut opens the history, switches to it, and hides it" {
     assert s.phase is .Opening && s.page is .Clips
     s.place(0.0, 0.0, 1000.0, 800.0)
     assert names_of(s) == ["one"]
-    // The ordinary shortcut starts with the ordinary search again.
     s.update(.Toggle)
     s.update(.Toggle)
     assert s.page is .Search
@@ -462,7 +456,6 @@ test "deleting everything takes a separate page and a deliberate choice" {
     let epoch = s.epoch
     choose(mut s, "Delete all 2 saved items")
     assert s.clips.items.is_empty() && s.chores == [.Clear]
-    // A copy from just before does not come back.
     s.copied(epoch, "late", NOON * 1000)
     assert s.clips.items.is_empty()
     assert s.recording() == .Some(epoch + 1)
@@ -480,7 +473,6 @@ test "the history is off at first, says what it does, and one Enter does not tur
     s.update(.ToggleClips)
     choose(mut s, "Turn on clipboard history")
     assert s.chores == [.SaveSettings { settings: bloodcast.settings.Settings { clipboard: true } }, .Load]
-    // Recording waits for what is saved already.
     assert s.recording() is .None
     s.copied(s.epoch, "too early", NOON * 1000)
     s.set_clips(bloodcast.clipboard.Clips {})
@@ -499,14 +491,14 @@ test "turning off stops the recording, forgets the texts, and keeps or deletes w
     assert s.page is .About
     s.chores.clear()
     choose(mut s, "Delete all 2 saved items")
-    assert s.chores == [.Clear] && s.saved == 0
+    assert s.chores == [.Clear] && s.saved_while_off == 0
     assert names_of(s) == ["Leave it off", "Turn on clipboard history"]
 
     let t = with_clips(["one"])
     t.update(.ShowOptions)
     choose(mut t, "Turn off, and delete 1 saved item")
     assert t.chores == [.Clear, .SaveSettings { settings: bloodcast.settings.Settings {} }]
-    assert t.saved == 0
+    assert t.saved_while_off == 0
 }
 
 test "clips that arrive after the history was turned off again are ignored" {
@@ -543,11 +535,11 @@ test "when macOS stops the recording, the list says so, and opens by itself righ
     s.set_access(.Denied)
     assert s.lines()[0].contains("does not allow it") && s.lines_warn()
     s.update(.ToggleClips)
-    s.set_access(.Unasked)
+    s.set_access(.AsksAtFirstRead)
     assert s.phase is .Hidden
-    s.set_access(.Asks)
+    s.set_access(.AsksAtEveryRead)
     assert s.phase is .Opening && s.page is .Clips && s.lines_warn()
     s.set_access(.Allowed)
-    s.saving = false
+    s.last_copy_was_saved = false
     assert s.lines()[0].contains("could not be saved") && s.lines_warn()
 }

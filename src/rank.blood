@@ -1,66 +1,51 @@
-/// Scoring. Pure functions, so ranking can be tested without a window or a disk.
 namespace bloodcast.rank
 
-/// How a query matched a name, weakest first.
 @derive(Copy, Eq, Ord, Show)
 pub enum Tier {
-    /// The letters appear in order, with anything between them.
     Fuzzy
-    /// The query starts a later word, or is the words' initials: `code` or `vsc` for Visual Studio Code.
     WordStart
     Prefix
     Exact
 }
 
-/// How well a query matches a name.
 @derive(Copy, Eq, Show)
 pub struct Match {
     pub tier: Tier
-    /// The fuzzy matcher's score, which separates names within a tier.
     pub closeness: i64
 }
 
-/// What a candidate is ranked on. Compares field by field, strongest first.
 @derive(Copy, Eq, Ord, Show)
 pub struct Score {
-    /// How strongly the query was used for this item before, so a taught item beats every match.
     pub taught: u64
-    /// How good the match is; see `level`.
     pub level: u64
-    /// The same as `taught` for longer queries that start with this one. It only separates names within a level:
-    /// otherwise, picking a longer name would stop the exact name from finding its own item.
     pub led: u64
     pub habit: u64
     pub closeness: i64
 }
 
-/// Adds what history knows to a match. There is no score without a match, so history alone cannot bring up
-/// an item.
 pub fn score(found: Match, known: bloodcast.history.Standing, kind: bloodcast.model.ItemKind) -> Score {
     let level = match kind {
         .App | .Clipboard | .Settings | .Quit => level(found.tier, true)
-        .Emoji | .Symbol => if found.tier is .Exact { 5 } else { 2 }
+        .Emoji | .Symbol => if found.tier is .Exact { EMOJI_NAMED_EXACTLY } else { ANY_OTHER_EMOJI }
         _ => level(found.tier, known.habit > 0)
     }
     Score { taught: known.picks, level, led: known.leads, habit: known.habit, closeness: found.closeness }
 }
 
-/// There are a hundred apps and a hundred thousand files, so an app that matches well comes before any file, and
-/// a file or folder only competes with apps on equal terms while it is being used. In between are 5, for an emoji with
-/// exactly the name that was typed, and 2, for any other: after every good match, and before scattered letters.
-priv fn level(tier: Tier, favoured: bool) -> u64 {
+priv const EMOJI_NAMED_EXACTLY: u64 = 5
+priv const ANY_OTHER_EMOJI: u64 = 2
+
+priv fn level(tier: Tier, app_or_in_use: bool) -> u64 {
     match tier {
-        .Exact => if favoured { 9 } else { 6 }
-        .Prefix => if favoured { 8 } else { 4 }
-        .WordStart => if favoured { 7 } else { 3 }
-        .Fuzzy => if favoured { 1 } else { 0 }
+        .Exact => if app_or_in_use { 9 } else { 6 }
+        .Prefix => if app_or_in_use { 8 } else { 4 }
+        .WordStart => if app_or_in_use { 7 } else { 3 }
+        .Fuzzy => if app_or_in_use { 1 } else { 0 }
     }
 }
 
-/// Matches `name` against `query`, or `.None` if it does not. Ignores case. `query` should be trimmed.
 pub fn match_name(mut m: fuzzy.Matcher, query: str, name: str) -> Option<Match> {
     if query.is_empty() { return .None }
-    // Every tier needs the query's letters in order, so this also rejects most names cheaply.
     let .Some(closeness) = m.score_only(query, name) else { return .None }
     .Some(Match { tier: tier_of(query, name), closeness })
 }
@@ -69,9 +54,8 @@ priv fn tier_of(query: str, name: str) -> Tier {
     if folded_prefix(query, name, 0) is .Some(end) {
         return if end == name.len() { .Exact } else { .Prefix }
     }
-    // `at` walks the name; `matched` is how much of the query the initials have covered so far.
     let prev = std.text.Char(' ')
-    let matched: u64 = 0
+    let covered_by_initials: u64 = 0
     let initials = true
     loop (at: u64 = 0) {
         if at >= name.len() { return .Fuzzy }
@@ -79,10 +63,10 @@ priv fn tier_of(query: str, name: str) -> Tier {
         if starts_word(prev, c.c) {
             if at > 0 && folded_prefix(query, name, at) is .Some(_) { return .WordStart }
             if initials {
-                let q = std.text.decode_char(query, matched)
+                let q = std.text.decode_char(query, covered_by_initials)
                 initials = std.text.fold_char(q.c) == std.text.fold_char(c.c)
-                matched += q.len
-                if initials && matched >= query.len() { return .WordStart }
+                covered_by_initials += q.len
+                if initials && covered_by_initials >= query.len() { return .WordStart }
             }
         }
         prev = c.c
@@ -90,7 +74,6 @@ priv fn tier_of(query: str, name: str) -> Tier {
     }
 }
 
-/// Where in `name` the match ends, if `name` continues with `query` from byte `from`.
 priv fn folded_prefix(query: str, name: str, from: u64) -> Option<u64> {
     loop (q: u64 = 0, n: u64 = from) {
         if q >= query.len() { return .Some(n) }
@@ -102,7 +85,6 @@ priv fn folded_prefix(query: str, name: str, from: u64) -> Option<u64> {
     }
 }
 
-/// Whether `c` starts a word: after a space or punctuation, or a capital after a small letter.
 priv fn starts_word(prev: std.text.Char, c: std.text.Char) -> bool {
     if is_separator(c) { return false }
     is_separator(prev) || (is_small(prev) && !is_small(c) && std.text.fold_char(c) != c)
@@ -114,23 +96,20 @@ priv fn is_separator(c: std.text.Char) -> bool {
 
 priv fn is_small(c: std.text.Char) -> bool { std.text.upper_char(c) != c }
 
-/// How `query`, in small letters, matches the file name `name`, given that its letters are there in order. Works on
-/// bytes, because it runs for tens of thousands of names per keystroke. A name is matched exactly without its
-/// extension too, and a space in the query stands for any punctuation or none: `my report` finds `my-report.pdf`.
 pub fn file_tier(query: [u8], name: [u8]) -> Tier {
     if file_prefix(query, name, 0) is .Some(end) { return if is_extension(name[end..]) { .Exact } else { .Prefix } }
     let prev: u8 = ' '
-    let matched: u64 = 0
+    let covered_by_initials: u64 = 0
     let initials = true
     for at in 0..name.len() {
         let c = name[at]
         if bloodcast.index.starts_word(prev, c) {
             if at > 0 && file_prefix(query, name, at) is .Some(_) { return .WordStart }
             if initials {
-                while query[matched] == ' ' { matched += 1 }
-                initials = query[matched] == small(c)
-                matched += 1
-                if initials && matched >= query.len() { return .WordStart }
+                while query[covered_by_initials] == ' ' { covered_by_initials += 1 }
+                initials = query[covered_by_initials] == small(c)
+                covered_by_initials += 1
+                if initials && covered_by_initials >= query.len() { return .WordStart }
             }
         }
         prev = c
@@ -138,7 +117,6 @@ pub fn file_tier(query: [u8], name: [u8]) -> Tier {
     .Fuzzy
 }
 
-/// Where in `name` the match ends, if `name` continues with `query` from byte `from`.
 pub fn file_prefix(query: [u8], name: [u8], from: u64) -> Option<u64> {
     let n = from
     for q in query {
@@ -152,7 +130,6 @@ pub fn file_prefix(query: [u8], name: [u8], from: u64) -> Option<u64> {
     .Some(n)
 }
 
-/// Nothing, or something like `.pdf`.
 priv fn is_extension(rest: [u8]) -> bool {
     if rest.len() == 0 { return true }
     if rest[0] != '.' || rest.len() > 11 { return false }

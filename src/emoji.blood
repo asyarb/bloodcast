@@ -1,32 +1,24 @@
-/// The emoji and symbols that can be found and copied. The data is in `emoji_table.blood`. No I/O.
 namespace bloodcast.emoji
 
-/// What limits a search to emoji and symbols, typed first.
 pub const PREFIX: str = ":"
 
 pub struct Entry {
-    /// `Emoji` or `Symbol`.
     pub kind: bloodcast.model.ItemKind
-    /// What is copied. It also identifies the entry in history.
     pub text: str
     pub name: str
-    /// The name in small letters.
     priv plain: str
-    /// More words to find it by, in small letters.
     priv extra: str
 }
 
 pub struct Table {
-    /// Equally good matches keep this order.
     pub entries: Vec<Entry>
     priv places: Map<str, u64>
 }
 
 pub fn Table.empty() -> Table { Table { entries: [], places: Map.new() } }
 
-pub fn Table.standard() -> Table { read(TABLE) }
+pub fn Table.standard() -> Table { read(GENERATED_KIND_TEXT_NAME_WORDS) }
 
-/// Reads lines as `emoji/generate.py` writes them, skipping any that are not.
 priv fn read(text: str) -> Table {
     let t = Table.empty()
     for line in text.lines() {
@@ -39,28 +31,28 @@ priv fn read(text: str) -> Table {
     t
 }
 
-/// Where the entry for exactly `text` is.
 pub fn Table.place(t: Table, text: str) -> Option<u64> { t.places.lookup(text) }
 
-/// The part of a normalised query after the prefix, or `.None` if the query is not limited to emoji.
 pub fn wanted(query: str) -> Option<str> {
     if query.starts_with(PREFIX) { .Some(query[PREFIX.len()..].trim().clone()) } else { .None }
 }
 
-/// Which words of an entry count.
 @derive(Copy, Eq)
 pub enum Reach {
-    /// The query's words may be the beginnings of the entry's.
     Beginnings
-    /// Every word must be complete. Ordinary searches use this, so that half a file name brings up no emoji.
     WholeWords
 }
 
-/// How well `query`, normalised and not empty, matches: exactly the name, or every word somewhere in the name or the
-/// extra words. Whole words count for more than beginnings, and the name for more than extra words. Then short names
-/// count for more than long ones, which puts "Red heart" before "Smiling face with heart-eyes", but only if the name has
-/// one of the words. Its length says nothing about a match in the extra words. Names of nearly the same length are left
-/// in the table's order, which starts with everyday emoji.
+priv const ABSENT: i64 = 0
+priv const BEGINS_A_WORD: i64 = 1
+priv const WHOLE_WORD: i64 = 3
+priv const NAME_COUNTS_TIMES: i64 = 2
+priv const QUALITY_BEATS_ANY_LENGTH: i64 = 100
+priv const LONGEST_NAME: i64 = 9
+priv const NEARLY_SAME_LENGTH: u64 = 4
+
+priv fn length_class(name: str) -> i64 { std.num.min((name.len() / NEARLY_SAME_LENGTH).to_i64(), LONGEST_NAME) }
+
 pub fn match_entry(query: str, e: Entry, reach: Reach) -> Option<bloodcast.rank.Match> {
     if query == e.plain { return .Some(bloodcast.rank.Match { tier: .Exact, closeness: 0 }) }
     let closeness: i64 = 0
@@ -72,24 +64,22 @@ pub fn match_entry(query: str, e: Entry, reach: Reach) -> Option<bloodcast.rank.
         let word = bytes[start..end]
         start = end + 1
         let in_name = find_word(e.plain, word)
-        named = named || in_name > 0
-        let quality = std.num.max(in_name * 2, find_word(e.extra, word))
-        // 0 is absent, 1 and 2 a beginning in the extra words and the name, 3 and 6 whole words there.
-        if quality == 0 || (reach is .WholeWords && quality < 3) { return .None }
-        closeness += quality * 100
+        named = named || in_name > ABSENT
+        let quality = std.num.max(in_name * NAME_COUNTS_TIMES, find_word(e.extra, word))
+        if quality == ABSENT || (reach is .WholeWords && quality < WHOLE_WORD) { return .None }
+        closeness += quality * QUALITY_BEATS_ANY_LENGTH
     }
-    .Some(bloodcast.rank.Match { tier: .WordStart, closeness: closeness - if named { std.num.min(e.plain.len() / 4, 9).to_i64() } else { 9 } })
+    .Some(bloodcast.rank.Match { tier: .WordStart, closeness: closeness - if named { length_class(e.plain) } else { LONGEST_NAME } })
 }
 
-/// 3 if `word` is a whole word of `text`, 1 if it only begins one, 0 if neither.
 priv fn find_word(text: [u8], word: [u8]) -> i64 {
-    let best: i64 = 0
+    let best = ABSENT
     let fresh = true
     for at in 0..text.len() {
         if fresh && at + word.len() <= text.len() && text[at] == word[0] && text[at..at + word.len()] == word {
             let end = at + word.len()
-            if end == text.len() || bloodcast.index.is_separator(text[end]) { return 3 }
-            best = 1
+            if end == text.len() || bloodcast.index.is_separator(text[end]) { return WHOLE_WORD }
+            best = BEGINS_A_WORD
         }
         fresh = bloodcast.index.is_separator(text[at])
     }

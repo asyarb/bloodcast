@@ -1,12 +1,7 @@
-/// Every emoji and symbol, made by `emoji/generate.py` from Emoji 18.0, CLDR 49.0.0 and Unicode
-/// 16.0.0. Do not edit.
-///
-/// Copyright © 1991-2026 Unicode, Inc. Names and keywords are used under the Unicode License v3; see `emoji/README.md`.
+// Copyright © 1991-2026 Unicode, Inc. Unicode License v3: emoji/UNICODE-LICENSE.txt
 namespace bloodcast.emoji
 
-/// One line each: `e` for emoji or `s` for symbol, the character, its name, and more words to find it by, with tabs
-/// in between.
-const TABLE: str = """
+const GENERATED_KIND_TEXT_NAME_WORDS: str = """
 e	😊	Smiling face with smiling eyes	blush eye glad satisfied smile
 e	😂	Face with tears of joy	crying feels funny haha happy hehe hilarious laugh lmao lol rofl roflmao tear
 e	❤️	Red heart	emotion love

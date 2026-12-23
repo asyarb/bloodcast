@@ -1,4 +1,3 @@
-/// Sends real input events through the drawn panel, without a window.
 namespace bloodcast.view.tests
 
 priv struct Panel { w: ui.Scene<bloodcast.model.Msg>, s: bloodcast.model.State }
@@ -34,7 +33,6 @@ priv fn Panel.click(mut p: Panel, x: f32, y: f32) {
     p.send(ui.Input.Up { x, y })
 }
 
-/// The panel after the shortcut is pressed, with these apps installed.
 priv fn opened(names: [str]) -> Panel {
     let s = bloodcast.model.State {}
     s.set_apps([bloodcast.model.tests.app(n) for n in names])
@@ -46,7 +44,6 @@ priv fn opened(names: [str]) -> Panel {
     p
 }
 
-/// The middle of the row `n` places below the top of the list.
 priv fn row_y(n: u64) -> f32 {
     bloodcast.model.FIELD_H + bloodcast.model.LIST_PAD + (n.to_f32() + 0.5) * bloodcast.model.ROW_H
 }
@@ -146,19 +143,17 @@ test "a long location keeps its last folders" {
     let drawn = false
     let _ = p.w.step_with(p.s, mut shell, ui.OutlineText {}) { _s, mut v =>
         let font = ui.Font { scale: 1.0, size_pt: 13.0 }
-        assert bloodcast.view.fit_location(mut v, "~/Documents", font, 240.0) == "~/Documents"
+        assert bloodcast.view.fit_nearest_folders(mut v, "~/Documents", font, 240.0) == "~/Documents"
         let long = "~/Documents/A folder with a very long name indeed/Another one with a long name/Season three/Raw"
-        let shown = bloodcast.view.fit_location(mut v, long, font, 240.0)
+        let shown = bloodcast.view.fit_nearest_folders(mut v, long, font, 240.0)
         assert shown.starts_with("…/") && shown.ends_with("/Season three/Raw")
-        // One name wider than the space is cut inside.
-        let one = bloodcast.view.fit_location(mut v, "~/A single folder whose name alone is far too long to fit", font, 120.0)
+        let one = bloodcast.view.fit_nearest_folders(mut v, "~/A single folder whose name alone is far too long to fit", font, 120.0)
         assert one.starts_with("…") && one.ends_with("to fit")
         drawn = true
     }
     assert drawn
 }
 
-/// A panel with the clipboard history on and open, and these texts in it, the newest last.
 priv fn with_clips(texts: [str]) -> Panel {
     let p = opened(["Alpha"])
     p.s.now = 1000000
