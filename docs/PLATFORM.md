@@ -259,22 +259,25 @@ opening. The folder chooser really opened, but its answer was made up.
 
 ### Signing
 
-The app is signed ad hoc, because this Mac has no signing identity. macOS then knows it by its exact contents, so it may ask
-about folders and the clipboard again after each rebuild. This has not been tried, because the prompts are for you to
-answer. Started from a terminal, a program normally has the terminal's access, and no rebuilt copy was refused.
+`build-app.sh` signs ad hoc, so anyone can build without an Apple account. macOS then knows the app by its exact contents, so
+it may ask about folders and the clipboard again after each rebuild. This has not been tried, because the prompts are for
+you to answer. Started from a terminal, a program normally has the terminal's access, and no rebuilt copy was refused.
 
-A certificate of your own should prevent this, because macOS then knows the app by its certificate. It costs nothing and
-needs no Apple account, but it does not make the app trusted on other Macs:
+With a Developer ID certificate, macOS should know every build as the same app and not ask again. To use one:
 
-1. Open Keychain Access and choose Keychain Access > Certificate Assistant > Create a Certificate…
-2. Enter a name such as `Bloodcast Local`, choose **Self Signed Root** and **Code Signing**, and click Create.
-3. Build with it, and allow `codesign` to use the key when macOS asks:
+```bash
+BLOODCAST_IDENTITY="Developer ID Application: Your Name (TEAMID)" ./build-app.sh
+```
 
-   ```bash
-   BLOODCAST_IDENTITY="Bloodcast Local" ./build-app.sh
-   ```
+This also adds a secure timestamp from Apple, which notarization requires. It is untested, because this Mac has no identity
+yet; a name that does not exist makes the script fail and leaves the last app in place. Notarizing, packaging a download and
+publishing are not part of the script.
 
-Anyone who can use that key can sign a program that macOS takes for Bloodcast. Keep it in your login keychain only.
+- **The hardened runtime is always on**, also when signing ad hoc, so that every build behaves like a released one. Nothing
+  broke and no entitlement is needed. Seen in the bundle with it: the first run with macOS's real shortcut list, the
+  settings, the folder chooser, a private clipboard history, starting an app, and quitting.
+- **The bundle identifier is `com.asyarb.bloodcast`.** Keep it: macOS ties permissions and the login item to it, so a new one
+  would reset both.
 
 ## What the shim does
 

@@ -1,7 +1,8 @@
 #!/bin/bash
 # Builds build/Bloodcast.app from this checkout. Installs nothing and changes nothing outside the checkout.
 #
-# BLOODCAST_IDENTITY=<name> signs with that certificate instead of ad hoc.
+# Signs ad hoc, which needs no account. BLOODCAST_IDENTITY=<name or hash> signs with that certificate instead, and with a
+# secure timestamp from Apple, as notarization requires.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -66,7 +67,11 @@ cat >"$app/Contents/Info.plist" <<PLIST
 PLIST
 plutil -lint -s "$app/Contents/Info.plist"
 
-codesign --force --sign "${BLOODCAST_IDENTITY:--}" --identifier com.asyarb.bloodcast "$app"
+# Always with the hardened runtime, so that a build of your own behaves like a released one.
+identity=${BLOODCAST_IDENTITY:--}
+timestamp=--timestamp
+[ "$identity" != - ] || timestamp=--timestamp=none
+codesign --force --options runtime "$timestamp" --sign "$identity" --identifier com.asyarb.bloodcast "$app"
 codesign --verify --strict "$app"
 
 rm -rf build/Bloodcast.app
