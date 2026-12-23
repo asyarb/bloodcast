@@ -22,9 +22,11 @@ pub fn command(action: bloodcast.model.Action, item: bloodcast.model.Item) -> st
     std.sys.Command { args, ..std.sys.command("/usr/bin/open") }
 }
 
-/// `open` explains itself on its first line; the rest is internal detail.
+/// `open` explains itself on its first line; the rest is internal detail. The common case gets its own words, because
+/// that line spells out the whole path and would be cut off before it says what is wrong.
 pub fn explain(name: str, stderr: str) -> str {
     let lines = stderr.trim().lines()
     let reason = if lines.len() > 0 { lines[0].clone() } else { "" }
+    if reason.ends_with("does not exist.") { return "Could not open $name. It was moved or deleted." }
     if reason.is_empty() { "Could not open $name." } else { "Could not open $name. $reason" }
 }

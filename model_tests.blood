@@ -147,9 +147,11 @@ test "a refresh keeps the selected app selected" {
 test "no matches and not loaded yet are told apart" {
     let s = bloodcast.model.State {}
     s.update(.Edit { text: "zzz" })
-    assert s.placeholder() == "Finding your apps…"
+    assert s.placeholder() == "Still looking through your apps and files…"
     s.set_apps([app("Alpha")])
-    assert s.placeholder() == "No matching apps"
+    assert s.placeholder() == "Still looking through your apps and files…"
+    s.set_files(bloodcast.index.tests.index_of(["plan.pdf"]))
+    assert s.placeholder() == "No matches"
     s.update(.Edit { text: "alpha" })
     assert s.placeholder() == ""
 }
@@ -196,7 +198,7 @@ test "without any history the panel says what will be there, but not before it k
     let s = opened(["Alpha"])
     assert s.placeholder() == ""
     s.set_history(bloodcast.history.History {})
-    assert s.placeholder() == "Apps you use will appear here"
+    assert s.placeholder() == "What you use will appear here"
     s.update(.Edit { text: "al" })
     assert s.placeholder() == ""
 }
@@ -236,4 +238,16 @@ test "the list is judged at the time the panel opens" {
     s.now = 365 * 86400
     s.place(0.0, 0.0, 1000.0, 800.0)
     assert s.results.is_empty()
+}
+
+test "files are found once the index arrives, and follow its changes while the panel is open" {
+    let s = opened(["Alpha"])
+    s.update(.Edit { text: "plan" })
+    let files = bloodcast.index.tests.index_of(["plan.pdf"])
+    s.set_files(files.clone())
+    assert [r.name.clone() for r in s.results] == ["plan.pdf"]
+    let first = files.len()
+    let _ = files.add(0, "plan.txt", .File, 0, 0)
+    s.change_files(bloodcast.index.Change { gone: [1], added: files.tail(first) })
+    assert [r.name.clone() for r in s.results] == ["plan.txt"]
 }

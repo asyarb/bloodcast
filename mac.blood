@@ -19,3 +19,16 @@ pub shareable extern service Names {
     /// does not fit.
     fn display_name(path: [u8], mut out: [u8]) -> u64 = "bloodcast_display_name"
 }
+
+/// Folders on the disk. Safe on any thread.
+pub shareable extern service Disk {
+    /// Writes a record for each item in the folder `path` into `out`; `bloodcast.files` reads them. Returns the
+    /// number of bytes, or a negative error number: `ERANGE` if `out` is too small.
+    fn list_folder(path: [u8], mut out: [u8]) -> i64 = "bloodcast_list_folder"
+
+    /// Starts collecting the folders that change below the real path `root`. `1` on success. Call once.
+    fn watch_start(root: [u8]) -> i32 = "bloodcast_watch_start"
+
+    /// Sleeps until folders have changed, writes them into `out`, and returns the number of bytes. For one thread.
+    fn watch_next(mut out: [u8]) -> u64 = "bloodcast_watch_next"
+}

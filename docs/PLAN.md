@@ -41,7 +41,7 @@ shortcut -> show panel -> type -> search all sources -> rank -> draw
 ### What Blood already provides
 
 The panel, the shortcut and background wake-ups were run in milestone 0, and app icons, glass, `fuzzy` and
-`watch` in milestone 1; results are in [PLATFORM.md](PLATFORM.md). The rest was checked against the Blood 0.0.19 signatures and source only:
+`watch` in milestone 1; the file index and its change events were built in milestone 3. Results are in [PLATFORM.md](PLATFORM.md). The rest was checked against the Blood 0.0.19 signatures and source only:
 
 | Need | Provided by |
 |---|---|
@@ -51,7 +51,7 @@ The panel, the shortcut and background wake-ups were run in milestone 0, and app
 | App and file icons (loaded off the main thread), and emoji | `ui.View.icon` with `IconKind.File` and `.Emoji` |
 | Native glass background | `ui.Window.set_glass` |
 | Fuzzy matching with no allocation per candidate | `fuzzy.Matcher` |
-| Folder scanning and change events | `walk`, `watch` (FSEvents) |
+| Change events for the app folders | `watch` (FSEvents). Files use the shim instead, see below |
 | Opening web searches in the default browser | `ui.desktop.open_url` |
 
 `ui.desktop.open_url` accepts only `http`, `https` and `mailto`. Apps, files and folders are opened by
@@ -63,6 +63,10 @@ One small Objective-C shim, `shim_mac.m`, covers what Blood does not offer:
 - **Panel animation:** macOS fades the panel out over about 280 ms. The shim turns that off.
 - **Appearance:** Blood cannot say whether macOS is light or dark. The shim is asked at each opening.
 - **App names:** Finder's name can differ from the file name, for example "Find My" for `FindMy.app`.
+- **Listing folders:** one system call gives a few hundred names with their kinds and dates; Blood's own listing
+  needs a call per item. It also never makes iCloud download a folder.
+- **File changes:** `watch` keeps every path it has seen in memory, checks each changed file separately, and cannot
+  leave out `~/Library`. The shim asks FSEvents for changed folders only, which is all the index needs.
 - **Clipboard history** (milestone 5): Blood can read and write clipboard text, but cannot report the change
   counter, the privacy markers or the permission state.
 
@@ -77,7 +81,9 @@ One small Objective-C shim, `shim_mac.m`, covers what Blood does not offer:
 | `rank.blood` | Scoring; pure functions |
 | `history.blood` | Usage counts and learned search terms; load and save |
 | `apps.blood` | Finds installed apps |
-| `files.blood` | Builds, saves and updates the file index |
+| `index.blood` | The file index in memory: compact arrays, lookups by path, applying changes |
+| `find.blood` | Finds the best 100 names in the index for a query |
+| `files.blood` | Exclusion rules; scans folders into the index; loads and saves it |
 | `emoji.blood` | Emoji and symbol table with keywords |
 | `clipboard.blood` | Clipboard history: what to keep, limits, load and save |
 | `shim_mac.m`, `mac.blood` | The shim, and its Blood declarations |
@@ -93,15 +99,34 @@ Search, ranking, usage history, clipboard rules and URL building do no I/O, so t
 - **Apps:** `/Applications`, `/System/Applications`, `~/Applications` and Finder, refreshed when those
   folders change and each time the panel opens. Subfolders are searched four levels deep. Hidden items,
   helper apps inside other apps, and links to folders are left out. An app reached twice is listed once.
-- **Files and folders:** an in-memory index of about 180,000 entries on this Mac. It is saved to disk so
+- **Files and folders:** an in-memory index of about 120,000 entries on this Mac. It is saved to disk so
   search works immediately after launch, then checked against the disk in the background. File results
-  start at two characters.
+  start at two characters. [What is left out](#what-the-file-index-leaves-out) is listed below.
 - **Emoji and symbols:** a table built into the app from Unicode's published names and keywords.
 - **Web:** always the last row, `Search Google for "..."`. It becomes the first row when nothing matches.
 
+#### What the file index leaves out
+
+The rules are plain data (`files.Rules`), so the settings of milestone 6 can add to them. Changing them rebuilds the
+saved index.
+
+- `~/Library`, and hidden files and folders.
+- **Dependency and tool folders, anywhere:** `node_modules`, `bower_components`, `jspm_packages`, `__pycache__`,
+  `site-packages`, `virtualenv`, `venv`, `Pods`, `Carthage`, `DerivedData`, `CMakeFiles`, `elm-stuff`.
+- **Build output, only directly inside a project:** `build`, `dist`, `out`, `target`, `vendor`, `obj`, `deps`,
+  `_build`, `coverage`. A project is a folder holding something like `.git`, `package.json` or `Cargo.toml`. An
+  ordinary folder called `build` or `out` stays findable.
+- **Contents of bundles** such as `.app` and `.photoslibrary`, which are listed as one item.
+- **What links to folders point to.** The link itself is listed, so nothing appears twice.
+- Folders macOS or the file permissions refuse to open: listed, but without contents and without an error.
+
+Two copies of the index, one for searching and one for the background worker, get the same changes, so typing never
+waits for the disk. The first scan looks at Desktop, Documents and Downloads last, so that a permission prompt left
+open does not hold up everything else.
+
 The index is our own because Spotlight queries were too slow for every keystroke: 0.17 s by name and
-1.16 s for a substring under home. A full scan of the same folders took 0.5 s with warm caches and about
-5 s on the first run, and only happens in the background.
+1.16 s for a substring under home. A full scan takes 0.35 s with warm caches. The first took 0.9 s here; an earlier
+experiment needed about 5 s with cold ones. It only happens in the background.
 
 ### Clipboard history
 
@@ -134,6 +159,10 @@ Each result is scored on three things, strongest first:
 4. **Habit.** How often and how recently you used it, with older uses fading out.
 
 How close the letters are decides what is left, then the order of the list (by name, then path).
+
+Among files and folders that match equally well, those changed recently, nearer to home, and with less left over
+after the match come first. The extension does not count against an exact match. An unused file never beats an app
+that matches as well; once used, it is ranked like an app.
 
 How history counts:
 
@@ -176,6 +205,9 @@ opened, the panel comes back and says why.
 
 ### Data and privacy
 
+The index is `files.index`, also readable only by you. It holds the names and dates of your files, never their
+contents, and is saved at most every ten minutes.
+
 Settings, usage history, clipboard history and the index live in `~/Library/Application Support/Bloodcast/`, or in the folder named by
 the `BLOODCAST_DATA` environment variable, for trying things out. Files are replaced
 atomically, and an unreadable file is set aside and rebuilt instead of crashing the app. Nothing leaves
@@ -193,12 +225,12 @@ as you could read it.
 Measured on this M2. The two opening times were [measured differently](PLATFORM.md#milestone-1-measurements),
 so do not compare them.
 
-| Measure | Target | Milestone 0, empty panel | Milestone 1, 101 apps | Milestone 2, full history |
-|---|---|---|---|---|
-| Shortcut to visible panel | under 50 ms | median 12 ms, worst 43 ms | median 8 ms, worst 46 ms | median 16 to 21 ms, first after launch 45 to 57 ms; [milestone 1 now measures the same](PLATFORM.md#milestone-2-measurements) |
-| Keystroke to ranked results, all sources | under 8 ms | not measured | median 0.3 ms, worst 8.7 ms | median 0.3 ms, worst 8.3 ms |
-| CPU while hidden | about 0%, including the clipboard check | 0.03%, no clipboard check yet | 0.01%, no clipboard check yet | 0.01%, no clipboard check yet |
-| Memory with the full index | under 150 MB | 26 MB before any index | 25 MB fresh, 37 MB after use, no file index yet | 27 MB fresh; 44 MB fresh and 56 MB after use with a full history; no file index yet |
+| Measure | Target | Milestone 0, empty panel | Milestone 1, 101 apps | Milestone 2, full history | Milestone 3, 120,000 files |
+|---|---|---|---|---|---|
+| Shortcut to visible panel | under 50 ms | median 12 ms, worst 43 ms | median 8 ms, worst 46 ms | median 16 to 21 ms, first after launch 45 to 57 ms; [milestone 1 now measures the same](PLATFORM.md#milestone-2-measurements) | median 18 ms, first after launch 30 to 57 ms, [same as before](PLATFORM.md#milestone-3-measurements) |
+| Keystroke to ranked results, all sources | under 8 ms | not measured | median 0.3 ms, worst 8.7 ms | median 0.3 ms, worst 8.3 ms | median 0.4 ms for one letter, 1.5 ms for two, 1.0 ms for more; worst 2.7 ms, but 8 to 9.6 ms for the first key after launch |
+| CPU while hidden | about 0%, including the clipboard check | 0.03%, no clipboard check yet | 0.01%, no clipboard check yet | 0.01%, no clipboard check yet | 0.014%, no clipboard check yet |
+| Memory with the full index | under 150 MB | 26 MB before any index | 25 MB fresh, 37 MB after use, no file index yet | 27 MB fresh; 44 MB fresh and 56 MB after use with a full history; no file index yet | 50 to 78 MB, peak 87 MB |
 
 ## Milestones
 
@@ -231,6 +263,11 @@ with [input sent from inside a test build](PLATFORM.md#milestone-2-measurements)
 **3. Files and folders.** Scan, saved index, live updates, exclusions, open and reveal.
 Done when a new file is findable within a couple of seconds and the 8 ms target holds on the real index.
 
+Status: built. A new file is findable after 0.3 s. The target holds except for the first key after each launch, which
+takes 8 to 9.6 ms, as it did before files were added. What was
+[seen in the running app](PLATFORM.md#milestone-3-measurements) used input sent from inside a test build. macOS's own
+permission prompts [need a person](PLATFORM.md#still-to-check-by-hand).
+
 **4. Emoji, symbols and web search.**
 Done when emoji are found by keyword and copied, and web queries with spaces, `&` and non-English text
 open correctly.
@@ -253,10 +290,10 @@ Learning comes before files because it shapes the item model, and it is what mak
 | **The Dock icon returns**, because the shim relies on creating the app object before `ui` does | Repeat the launch check in PLATFORM.md after each Blood update |
 | **A second window raises idle CPU**, because `ui.app.Runner` then wakes every 16 ms | Measure at milestone 6; open the settings window only while in use |
 | **Cmd+Space belongs to Spotlight** on this Mac today | You turn it off in System Settings > Keyboard > Keyboard Shortcuts > Spotlight at milestone 6; Option+Space until then |
-| **macOS asks for access** to Desktop, Documents and Downloads, and may ask again after each rebuild, since this Mac has no code-signing identity | Create a local signing certificate at milestone 3, with your approval; skip folders you decline |
+| **macOS asks for access** to Desktop, Documents and Downloads, and may ask again after each rebuild, since this Mac has no code-signing identity | Not needed yet: started from a terminal, no rebuilt copy was refused. Look again at milestone 6, when the app starts by itself. Refused folders are skipped |
 | **Clipboard permission is refused, or macOS keeps asking** | Check the permission state before reading, never read while it is denied, and show how to fix it in settings |
 | **Cmd+Shift+V already pastes without formatting** in some apps, and a global shortcut would override it | Make the shortcut changeable, and possible to turn off |
-| **Matching 180,000 names per keystroke is too slow** | Benchmark at milestone 3; narrow the previous results as you type, and split work across cores |
+| **Matching every name per keystroke is too slow** | Settled at milestone 3: a letter mask per name skips most of them, so one core takes at most 3.5 ms for 200,000 entries. Run `blood bench` after changing the search |
 
 ## Testing
 
@@ -264,5 +301,5 @@ Learning comes before files because it shapes the item model, and it is what mak
   data files.
 - **In-memory file system:** app discovery and index scanning.
 - **Headless UI tests:** typing, selection, Enter and Esc.
-- **Benchmarks:** query time on a synthetic 200,000-entry index.
+- **Benchmarks:** query time on a synthetic 200,000-entry index, with `blood bench`.
 - **By hand:** shortcut, focus, multiple displays, full-screen apps.

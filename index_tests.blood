@@ -1,0 +1,80 @@
+/// The index by itself, without a disk.
+namespace bloodcast.index.tests
+
+pub const HOME: str = "/Users/me"
+
+/// An index of these paths below home, whose folders are added as needed. A path that ends in `/` is a folder.
+pub fn index_of(paths: [str]) -> bloodcast.index.Index {
+    let ix = bloodcast.index.Index.new(HOME, 0)
+    for p in paths { let _ = add(mut ix, p, 0) }
+    ix
+}
+
+pub fn add(mut ix: bloodcast.index.Index, path: str, changed: u32) -> u32 {
+    let parts = path.split("/")
+    let folder: u32 = 0
+    let full = HOME.clone()
+    for i in 0..parts.len() {
+        if parts[i].is_empty() { break }
+        full = "$full/${parts[i]}"
+        let paths = [full.clone()]
+        let last = i + 1 == parts.len()
+        folder = if ix.resolve(paths)[0] is .Some(id) {
+            id
+        } else {
+            ix.add(folder, parts[i], if last { .File } else { .Folder }, changed, ix.len().to_u32())
+        }
+    }
+    folder
+}
+
+/// Every path that is not gone, sorted.
+pub fn paths(ix: bloodcast.index.Index) -> Vec<str> {
+    let out: Vec<str> = []
+    for id in 1..ix.len() { if !ix.is_gone(id) { out.push(ix.path(id)[HOME.len() + 1..].clone()) } }
+    out.sort()
+    out
+}
+
+test "paths are put together again, and found again" {
+    let ix = index_of(["a/b/c.txt", "é/日本.md"])
+    assert paths(ix) == ["a", "a/b", "a/b/c.txt", "é", "é/日本.md"]
+    let asked = ["/Users/me/a/b/c.txt", "/Users/me", "/Users/me/é/日本.md", "/Users/me/a/b/d.txt", "/Users/mean/a", "/elsewhere", "/Users/me/a/b/c.txt"]
+    assert ix.resolve(asked) == [.Some(3), .Some(0), .Some(5), .None, .None, .None, .Some(3)]
+}
+
+test "removing a folder removes everything below it, and nothing else" {
+    let ix = index_of(["a/b/c/d.txt", "a/x.txt", "ab/b/c.txt"])
+    let ids = ix.resolve(["/Users/me/a/b"])
+    ix.remove([ids[0] ?? 0])
+    assert paths(ix) == ["a", "a/x.txt", "ab", "ab/b", "ab/b/c.txt"]
+    assert ix.live() == 6
+    assert ix.resolve(["/Users/me/a/b/c/d.txt"]) == [.None]
+}
+
+test "another copy that gets the same change ends up the same, and so does a compacted one" {
+    let ix = index_of(["a/b/c.txt", "a/d.txt"])
+    let copy = ix.clone()
+    let first = ix.len()
+    let gone = ix.resolve(["/Users/me/a/b"])[0] ?? 0
+    ix.remove([gone])
+    ix.touch(1, 77)
+    let folder = ix.add(1, "new", .Folder, 5, 6)
+    let _ = ix.add(folder, "e.txt", .File, 7, 8)
+    copy.apply(bloodcast.index.Change { gone: [gone], touched: [(1, 77)], added: ix.tail(first) })
+    assert paths(copy) == ["a", "a/d.txt", "a/new", "a/new/e.txt"]
+    assert paths(ix) == paths(copy)
+    assert copy.changed_at(1) == 77
+    assert copy.resolve(["/Users/me/a/new/e.txt"]) == ix.resolve(["/Users/me/a/new/e.txt"])
+    let small = copy.compact()
+    assert paths(small) == paths(copy)
+    assert small.len() == copy.live()
+}
+
+test "a very deep path is no trouble" {
+    let ix = bloodcast.index.Index.new(HOME, 0)
+    let at: u32 = 0
+    for _ in 0..400 { at = ix.add(at, "d", .Folder, 0, 0) }
+    assert ix.path(400).len() == HOME.len() + 800
+    assert ix.depth(400) == 255
+}

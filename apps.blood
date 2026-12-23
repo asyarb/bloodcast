@@ -95,7 +95,7 @@ pub fn without_suffix(name: str, suffix: str) -> str {
 }
 
 /// `folder` as Finder would show it: `~` for home, and no `.localized` marker.
-priv fn describe_folder(folder: str, home: str) -> str {
+pub fn describe_folder(folder: str, home: str) -> str {
     let shown = without_suffix(folder, ".localized")
-    if shown.starts_with("$home/") { "~${shown[home.len()..]}" } else { shown }
+    if shown == home || shown.starts_with("$home/") { "~${shown[home.len()..]}" } else { shown }
 }

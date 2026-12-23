@@ -1,0 +1,336 @@
+/// Every file and folder the user can find, held in memory. No I/O.
+///
+/// Entries are numbers. An entry always comes after the folder it is in, and numbers never change until the
+/// index is rebuilt, so two copies that apply the same changes in the same order stay the same.
+/// The fields are in separate lists because a search reads all the names and little else.
+namespace bloodcast.index
+
+@derive(Copy, Eq, Show)
+pub enum Kind {
+    File
+    /// Listed, and its contents are entries too.
+    Folder
+    /// A folder whose contents are left alone: another disk mounted in the home folder.
+    Closed
+    /// A folder that macOS shows as one item, such as an app or a photo library.
+    Bundle
+}
+
+/// One thing in a folder.
+@derive(Eq, Show)
+pub struct Found {
+    pub name: str
+    pub kind: Kind
+    /// When it last changed, in seconds since 1970.
+    pub changed: u32
+    /// Part of its number on the disk, which shows whether a folder was replaced by another of the same name.
+    pub node: u32
+}
+
+pub struct Index {
+    /// The real path of the home folder, which is entry 0.
+    pub root: str = ""
+    /// Every name, each followed by `END`. The name of an entry that is gone is overwritten with `GONE`.
+    priv names: std.bytes.Bytes = std.bytes.Bytes.new()
+    /// Where each name starts.
+    priv starts: Vec<u32> = []
+    /// The folder each entry is in. The home folder is in itself.
+    priv parents: Vec<u32> = []
+    priv changed: Vec<u32> = []
+    priv nodes: Vec<u32> = []
+    /// A hash of each path. It finds a path quickly, and orders equal results the same way every time.
+    priv hashes: Vec<u32> = []
+    priv kinds: Vec<Kind> = []
+    /// How many folders below home. Stops at 255.
+    priv depths: Vec<u8> = []
+    /// Which letters each name contains, and which of them start a word; see `letter`. A search looks here first,
+    /// and so reads only the names that could match.
+    priv letters: Vec<u64> = []
+    priv heads: Vec<u64> = []
+    priv gone: u64 = 0
+}
+
+/// What turns one copy of an index into the next.
+pub struct Change {
+    pub gone: Vec<u32> = []
+    /// Entries and their new `changed` times.
+    pub touched: Vec<(u32, u32)> = []
+    /// Entries to add at the end. Their parents are numbers in the full index.
+    pub added: Index = Index {}
+}
+
+pub fn Change.is_empty(c: Change) -> bool { c.gone.is_empty() && c.touched.is_empty() && c.added.len() == 0 }
+
+/// Ends a name. The few names that contain a line break are left out of the index.
+pub const END: u8 = '\n'
+priv const GONE: u8 = 0
+
+/// An index of nothing, not even a home folder.
+pub fn Index.empty() -> Index { Index {} }
+
+/// An index of a home folder with nothing in it.
+pub fn Index.new(root: str, changed: u32) -> Index {
+    let ix = Index { root: root.clone() }
+    ix.push(0, std.path.relative(std.path.parent(root) ?? "/", root), .Folder, changed, 0, 0, 0)
+    ix
+}
+
+pub fn Index.len(ix: Index) -> u64 { ix.starts.len() }
+
+/// How many entries are not gone.
+pub fn Index.live(ix: Index) -> u64 { ix.len() - ix.gone }
+
+/// Adds something found in the folder `parent`, and returns its number.
+pub fn Index.add(mut ix: Index, parent: u32, name: [u8], kind: Kind, changed: u32, node: u32) -> u32 {
+    let id = ix.len().to_u32()
+    let p = parent.to_u64()
+    let depth = std.num.min(ix.depths[p], 254) + 1
+    ix.push(parent, name, kind, changed, node, hash_below(ix.hashes[p], name), depth)
+    id
+}
+
+priv fn Index.push(mut ix: Index, parent: u32, name: [u8], kind: Kind, changed: u32, node: u32, hash: u32, depth: u8) {
+    ix.starts.push(ix.names.len().to_u32())
+    ix.names.push_bytes(name)
+    ix.names.push_byte(END)
+    ix.parents.push(parent)
+    ix.changed.push(changed)
+    ix.nodes.push(node)
+    ix.hashes.push(hash)
+    ix.kinds.push(kind)
+    ix.depths.push(depth)
+    let letters: u64 = 0
+    let heads: u64 = 0
+    let prev: u8 = ' '
+    for b in name {
+        letters |= letter(b)
+        if starts_word(prev, b) { heads |= letter(b) }
+        prev = b
+    }
+    ix.letters.push(letters)
+    ix.heads.push(heads)
+}
+
+/// One bit for each letter, whatever its case, and each digit; one shared by everything outside ASCII, and one by
+/// the rest.
+pub fn letter(b: u8) -> u64 {
+    let low = b | 32
+    if low >= 'a' && low <= 'z' { return 1 << (low - 'a').to_u64() }
+    if b >= '0' && b <= '9' { return 1 << (26 + b - '0').to_u64() }
+    if b >= 128 { 1 << 36 } else { 1 << 37 }
+}
+
+/// Whether `b` starts a word: after a space or punctuation, or a capital after a small letter.
+pub fn starts_word(prev: u8, b: u8) -> bool {
+    !is_separator(b) && (is_separator(prev) || (prev >= 'a' && prev <= 'z' && b >= 'A' && b <= 'Z'))
+}
+
+pub fn is_separator(b: u8) -> bool {
+    b < 128 && !((b >= '0' && b <= '9') || (b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z'))
+}
+
+priv fn hash_below(parent: u32, name: [u8]) -> u32 { (std.hash.xxh64(name, parent.to_u64()) & 0xffffffff).to_u32() }
+
+pub fn Index.names(ix: Index) -> [u8] { ix.names.view_of() }
+pub fn Index.start(ix: Index, id: u64) -> u64 { ix.starts[id].to_u64() }
+/// Where the name of entry `id` ends.
+pub fn Index.end(ix: Index, id: u64) -> u64 {
+    (if id + 1 < ix.starts.len() { ix.starts[id + 1].to_u64() } else { ix.names.len() }) - 1
+}
+pub fn Index.name(ix: Index, id: u64) -> [u8] { ix.names.view_of()[ix.start(id)..ix.end(id)] }
+pub fn Index.kind(ix: Index, id: u64) -> Kind { ix.kinds[id] }
+pub fn Index.changed_at(ix: Index, id: u64) -> u32 { ix.changed[id] }
+pub fn Index.node(ix: Index, id: u64) -> u32 { ix.nodes[id] }
+pub fn Index.hash(ix: Index, id: u64) -> u32 { ix.hashes[id] }
+pub fn Index.depth(ix: Index, id: u64) -> u8 { ix.depths[id] }
+pub fn Index.parent(ix: Index, id: u64) -> u64 { ix.parents[id].to_u64() }
+pub fn Index.letters(ix: Index) -> [u64] { ix.letters.view_of() }
+pub fn Index.heads(ix: Index) -> [u64] { ix.heads.view_of() }
+pub fn Index.is_gone(ix: Index, id: u64) -> bool { ix.names.view_of()[ix.start(id)] == GONE }
+
+pub fn Index.path(ix: Index, id: u64) -> str {
+    let chain: Vec<u64> = []
+    loop (at: u64 = id) {
+        if at == 0 { break }
+        chain.push(at)
+        continue(ix.parent(at))
+    }
+    let out = std.bytes.Bytes.new()
+    out.push_str(ix.root)
+    while chain.len() > 0 {
+        let at = chain[chain.len() - 1]
+        chain.truncate(chain.len() - 1)
+        out.push_byte('/')
+        out.push_bytes(ix.name(at))
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+/// The numbers of these paths, `.None` for any that is not in the index. One pass, however many there are.
+pub fn Index.resolve(ix: Index, paths: [str]) -> Vec<Option<u32>> {
+    let out: Vec<Option<u32>> = [.None for _ in 0..paths.len()]
+    // Which paths have each hash; and one bit for each low half of a hash, which rules out nearly every entry.
+    let wanted: Map<u32, Vec<u64>> = Map.new()
+    let bits: Vec<u64> = [0 for _ in 0..1024]
+    for i in 0..paths.len() {
+        let .Some(hash) = ix.hash_path(paths[i]) else { continue }
+        bits[((hash & 0xffff) >> 6).to_u64()] |= 1 << (hash & 63).to_u64()
+        let same = wanted.take_or_default(hash)
+        same.push(i)
+        wanted.insert(hash, move same)
+    }
+    if wanted.is_empty() { return out }
+    let hashes = ix.hashes.view_of()
+    for id in 0..hashes.len() {
+        let hash = hashes[id]
+        if (bits[((hash & 0xffff) >> 6).to_u64()] >> (hash & 63).to_u64()) & 1 == 0 { continue }
+        let .Some(same) = wanted.get_view(hash) else { continue }
+        if ix.is_gone(id) { continue }
+        let path = ix.path(id)
+        for i in same.view_of() { if paths[i] == path { out[i] = .Some(id.to_u32()) } }
+    }
+    out
+}
+
+/// `.None` if `path` is not below the home folder.
+priv fn Index.hash_path(ix: Index, path: str) -> Option<u32> {
+    if ix.len() == 0 { return .None }
+    if path == ix.root { return .Some(ix.hashes[0]) }
+    if !path.starts_with(ix.root) || path.byte(ix.root.len()) != '/' { return .None }
+    let hash = ix.hashes[0]
+    let bytes: [u8] = path
+    let from = ix.root.len() + 1
+    for at in from..bytes.len() + 1 {
+        if at == bytes.len() || bytes[at] == '/' {
+            hash = hash_below(hash, bytes[from..at])
+            from = at + 1
+        }
+    }
+    .Some(hash)
+}
+
+/// The entries directly in each of these folders, by folder. Folders without any are left out.
+pub fn Index.children(ix: Index, folders: [u32]) -> Map<u32, Vec<u32>> {
+    let marked: Vec<bool> = [false for _ in 0..ix.len()]
+    for f in folders { marked[f.to_u64()] = true }
+    let out: Map<u32, Vec<u32>> = Map.new()
+    for id in 1..ix.len() {
+        let parent = ix.parents[id]
+        if !marked[parent.to_u64()] || ix.is_gone(id) { continue }
+        let inside = out.take_or_default(parent)
+        inside.push(id.to_u32())
+        out.insert(parent, move inside)
+    }
+    out
+}
+
+/// Every folder at or below `top` whose contents are indexed.
+pub fn Index.folders_below(ix: Index, top: u32) -> Vec<u32> {
+    let inside: Vec<bool> = [false for _ in 0..ix.len()]
+    inside[top.to_u64()] = true
+    let out: Vec<u32> = []
+    for id in top.to_u64()..ix.len() {
+        inside[id] = inside[id] || inside[ix.parent(id)]
+        if inside[id] && ix.kinds[id] is .Folder && !ix.is_gone(id) { out.push(id.to_u32()) }
+    }
+    out
+}
+
+/// Brings this copy up to date.
+pub fn Index.apply(mut ix: Index, change: Change) {
+    ix.remove(change.gone)
+    for t in change.touched { ix.changed[t.0.to_u64()] = t.1 }
+    let more = change.added
+    let base = ix.names.len().to_u32()
+    for s in more.starts { ix.starts.push(base + s) }
+    ix.names.push_bytes(more.names.view_of())
+    ix.parents.append_copy(more.parents)
+    ix.changed.append_copy(more.changed)
+    ix.nodes.append_copy(more.nodes)
+    ix.hashes.append_copy(more.hashes)
+    ix.kinds.append_copy(more.kinds)
+    ix.depths.append_copy(more.depths)
+    ix.letters.append_copy(more.letters)
+    ix.heads.append_copy(more.heads)
+}
+
+pub fn Index.touch(mut ix: Index, id: u32, changed: u32) { ix.changed[id.to_u64()] = changed }
+
+/// Removes these entries and everything below them.
+pub fn Index.remove(mut ix: Index, ids: [u32]) {
+    if ids.is_empty() { return }
+    let going: Vec<bool> = [false for _ in 0..ix.len()]
+    let first = ix.len()
+    for id in ids {
+        going[id.to_u64()] = true
+        first = std.num.min(first, id.to_u64())
+    }
+    for id in first..ix.len() {
+        // A folder always comes before what is in it.
+        if !going[id] && !going[ix.parent(id)] { continue }
+        going[id] = true
+        if ix.is_gone(id) { continue }
+        let name = ix.names.slice_mut(ix.start(id), ix.end(id))
+        for b in mut name { b = GONE }
+        ix.letters[id] = 0
+        ix.heads[id] = 0
+        ix.gone += 1
+    }
+}
+
+/// The entries from number `from` on, for a `Change`.
+pub fn Index.tail(ix: Index, from: u64) -> Index {
+    if from >= ix.len() { return Index {} }
+    let base = ix.starts[from]
+    let names = std.bytes.Bytes.new()
+    names.push_bytes(ix.names.view_of()[base.to_u64()..])
+    Index {
+        root: ""
+        names
+        starts: [s - base for s in ix.starts.view_of()[from..]]
+        parents: ix.parents.slice(from, ix.len())
+        changed: ix.changed.slice(from, ix.len())
+        nodes: ix.nodes.slice(from, ix.len())
+        hashes: ix.hashes.slice(from, ix.len())
+        kinds: ix.kinds.slice(from, ix.len())
+        depths: ix.depths.slice(from, ix.len())
+        letters: ix.letters.slice(from, ix.len())
+        heads: ix.heads.slice(from, ix.len())
+        gone: 0
+    }
+}
+
+/// Whether so much is gone that starting afresh would save memory and time.
+pub fn Index.is_sparse(ix: Index) -> bool { ix.gone > 20000 && ix.gone * 4 > ix.len() }
+
+/// A copy without the entries that are gone. Numbers change.
+pub fn Index.compact(ix: Index) -> Index {
+    let out = Index.new(ix.root, ix.changed[0])
+    let moved: Vec<u32> = [0 for _ in 0..ix.len()]
+    for id in 1..ix.len() {
+        if ix.is_gone(id) { continue }
+        moved[id] = out.add(moved[ix.parent(id)], ix.name(id), ix.kinds[id], ix.changed[id], ix.nodes[id])
+    }
+    out
+}
+
+
+/// How a kind is written in the index file.
+pub fn Kind.code(k: Kind) -> u8 {
+    match k {
+        .File => 0
+        .Folder => 1
+        .Closed => 2
+        .Bundle => 3
+    }
+}
+
+pub fn Kind.of_code(code: u8) -> Option<Kind> {
+    match code {
+        0 => .Some(.File)
+        1 => .Some(.Folder)
+        2 => .Some(.Closed)
+        3 => .Some(.Bundle)
+        _ => .None
+    }
+}

@@ -13,6 +13,10 @@ pub enum Job {
 
 pub enum Outcome {
     Apps { items: Vec<bloodcast.model.Item> }
+    /// A whole file index, which replaces the last one.
+    Files { index: bloodcast.index.Index }
+    /// What to do to the file index to bring it up to date.
+    FilesChanged { change: bloodcast.index.Change }
     /// The history saved by earlier runs. Sent once, before any `Picked`.
     History { history: bloodcast.history.History }
     /// An action worked, and the pick is already saved.
@@ -117,6 +121,84 @@ pub fn watch_apps(
         // macOS dropped some events, or a folder was moved: anything may have changed.
         stale = w.take_overflow(mut lost) > 0
         for e in events { stale = stale || bloodcast.apps.affects_list(e.path) }
+    }
+}
+
+/// Keeps the file index up to date: the saved one first, then a full look at the disk, then whatever changes. Sleeps
+/// in between, and never returns while watching works.
+///
+/// Like the history, the index exists twice, here and in the main loop, and both copies get the same changes. So
+/// typing never waits for the disk.
+pub fn watch_files(
+    results: std.sync.Channel<Outcome>,
+    wake: std.os.Fd,
+    home: str,
+    dir: str,
+) needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.os.Libc, std.tasks.Tasks, bloodcast.mac.Disk } {
+    let root = std.sys.Fs.resolve(home) catch { std.sys.IoError { .. } => return }
+    let rules = bloodcast.files.Rules.standard()
+    // Watching starts before scanning, so no change can fall in between.
+    let watching = bloodcast.mac.Disk.watch_start(root) == 1
+    let ix = bloodcast.index.Index.empty()
+    if bloodcast.files.load(dir, root, rules) is .Some(saved) {
+        if !deliver(results, wake, .Files { index: saved.clone() }) { return }
+        ix = bloodcast.files.scan(root, rules, [])
+        if !deliver(results, wake, .Files { index: ix.clone() }) { return }
+    } else {
+        ix = bloodcast.files.scan(root, rules, bloodcast.files.GUARDED)
+        if !deliver(results, wake, .Files { index: ix.clone() }) { return }
+        for name in bloodcast.files.GUARDED {
+            let folder = bloodcast.files.Changed { path: std.path.join(root, name), below: false }
+            if !deliver(results, wake, .FilesChanged { change: bloodcast.files.sync(mut ix, [folder], rules) }) { return }
+        }
+    }
+    save_files(ix, dir, rules)
+    let saved_at = std.sys.Clock.now()
+    let unsaved = false
+    let records = std.bytes.Bytes.zeroed(65536)
+    while watching {
+        let len = bloodcast.mac.Disk.watch_next(mut records.slice_mut(0, 65536))
+        let started = std.sys.Clock.now()
+        let changed = bloodcast.files.read_changed(records.view_of()[..len])
+        if (changed.any { c => c.below && c.path == root }) {
+            // Too much happened to keep track of.
+            ix = bloodcast.files.scan(root, rules, [])
+            if !deliver(results, wake, .Files { index: ix.clone() }) { return }
+            unsaved = true
+        } else {
+            let change = bloodcast.files.sync(mut ix, changed, rules)
+            if !change.is_empty() {
+                if !deliver(results, wake, .FilesChanged { change }) { return }
+                unsaved = true
+            }
+        }
+        if ix.is_sparse() {
+            ix = ix.compact()
+            if !deliver(results, wake, .Files { index: ix.clone() }) { return }
+        }
+        if unsaved && std.sys.Clock.now() - saved_at >= SAVE_EVERY_NS {
+            save_files(ix, dir, rules)
+            saved_at = std.sys.Clock.now()
+            unsaved = false
+        }
+        // A long build changes files all the time. Resting in proportion keeps this thread below a tenth of one
+        // core. The shortest rest gathers many small changes into one, since each also costs the main loop a turn.
+        let took = std.num.min(std.sys.Clock.now() - started, LONGEST_WORK_NS)
+        std.sys.Clock.sleep(std.time.nanos(std.num.max(took * REST, SHORTEST_REST_NS)))
+    }
+}
+
+/// The index can be made again, so it need not be saved after every change. An old one is only used until the check
+/// that follows each launch.
+const SAVE_EVERY_NS: u64 = 600000000000
+const REST: u64 = 10
+const SHORTEST_REST_NS: u64 = 300000000
+/// Rest for at most five seconds.
+const LONGEST_WORK_NS: u64 = 500000000
+
+fn save_files(ix: bloodcast.index.Index, dir: str, rules: bloodcast.files.Rules) needs { std.sys.Fs, std.sys.Stdio } {
+    bloodcast.files.save(ix, dir, rules) catch {
+        std.sys.IoError { path, .. } => std.sys.Stdio.eprintln("bloodcast: could not save the file index to $path")
     }
 }
 
