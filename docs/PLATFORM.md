@@ -373,11 +373,13 @@ Anyone who can use that key can sign a program that macOS takes for Bloodcast. K
 
 ## Still to check by hand
 
-Follow the [README](../README.md#install) first. The items marked with a milestone are older than the app, and still open.
+Build the app with `./build-app.sh`, drag `build/Bloodcast.app` to the Applications folder, and open it there. Quit any copy
+from milestone 5 or earlier first. The items marked with a milestone are older than the app, and still open.
 
 1. **Permission prompts.** On the first start, macOS should ask about Desktop, Documents and Downloads by the name Bloodcast.
    Allow them, and find a file in each. If you refuse one, Bloodcast should say so when you next open it.
-2. **Cmd+Space.** Free it as the README says. The window should say that Cmd+Space now opens Bloodcast, without a restart, and
+2. **Cmd+Space.** Open System Settings > Keyboard > Keyboard Shortcuts… > Spotlight, turn off "Show Spotlight search", and
+   click Done. The window should say that Cmd+Space now opens Bloodcast, without a restart, and
    it should open over a full-screen app too.
 3. **Open at login.** Turn it on, and look for Bloodcast in System Settings > General > Login Items. Log out and in again: the
    logout should not be held up, and Bloodcast should be running without showing anything.
