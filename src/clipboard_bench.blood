@@ -1,7 +1,5 @@
-/// Search time in a full clipboard history of the largest items, 50 MB in all. Run with `blood bench`.
 namespace bloodcast.clipboard.bench
 
-/// 500 items of 100 KB, filled with ordinary words.
 priv fn full() -> bloodcast.clipboard.Clips {
     let line = "The quick brown fox jumps over the lazy dog, and then writes a report about it for the next meeting. "
     let c = bloodcast.clipboard.Clips {}
@@ -22,8 +20,6 @@ priv fn search_for(mut b: std.perf.Bencher, query: str) -> u64 {
 
 pub fn bench_one_letter(mut b: std.perf.Bencher) -> u64 { search_for(mut b, "q") }
 
-/// The slowest kind of query: every item has to be read to its end.
 pub fn bench_no_match(mut b: std.perf.Bencher) -> u64 { search_for(mut b, "quiz") }
 
-/// The same with letters that must be looked for in several spellings.
 pub fn bench_no_match_accented(mut b: std.perf.Bencher) -> u64 { search_for(mut b, "équipe") }

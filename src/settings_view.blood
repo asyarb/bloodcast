@@ -1,4 +1,3 @@
-/// Draws the settings window. What its controls do is in `bloodcast.setup`.
 namespace bloodcast.settings_view
 
 pub const W: f32 = 600.0
@@ -32,7 +31,6 @@ struct Palette {
 
 fn rgb(dark: bool, in_light: u32, in_dark: u32) -> ui.Color { ui.Color.from_rgb(if dark { in_dark } else { in_light }, 1.0) }
 
-/// The colours of a settings window of macOS.
 fn palette(dark: bool) -> Palette {
     Palette {
         dark
@@ -75,7 +73,6 @@ fn keys(mut v: ui.View<bloodcast.model.Msg>) {
     v.key(.Char { ch: ',' }, cmd, .Setup { msg: .Show })
 }
 
-/// What the user has to know first.
 fn top(mut v: ui.View<bloodcast.model.Msg>, s: bloodcast.model.State, p: Palette) {
     if !s.setup.trouble.is_empty() {
         group(mut v, "trouble", p) { mut v => trouble(mut v, s.setup.trouble, p) }
@@ -130,7 +127,6 @@ fn key_problem(mut v: ui.View<bloodcast.model.Msg>, which: bloodcast.setup.Which
     note(mut v, "problem ${std.text.show(which)}", s.setup.key_problem, p.warning)
 }
 
-/// The shortcut, which a click replaces by the next one pressed.
 fn recorder(mut v: ui.View<bloodcast.model.Msg>, which: bloodcast.setup.Which, s: bloodcast.model.State, p: Palette) {
     let waits = s.setup.recording == .Some(which)
     let current = if which is .Panel { s.settings.shortcut.show_keys() } else { s.settings.clips_shortcut.show_keys() }
@@ -270,7 +266,6 @@ fn general(mut v: ui.View<bloodcast.model.Msg>, s: bloodcast.model.State, p: Pal
 /// Goes with `version` in `package.blood`; `build-app.sh` checks that.
 pub const VERSION: str = "0.1.0"
 
-/// A button that deletes something, and asks first.
 fn doom(mut v: ui.View<bloodcast.model.Msg>, what: bloodcast.setup.Doomed, label: str, s: bloodcast.model.State, p: Palette) {
     if s.setup.doomed == .Some(what) {
         // Under the same key, so the keyboard stays here and one press too many deletes nothing.
@@ -293,7 +288,6 @@ fn group(mut v: ui.View<bloodcast.model.Msg>, key: str, p: Palette, body: |mut u
     v.col(key, ui.Box { style }, body)
 }
 
-/// A setting: what it is on the left, with an explanation below, and its controls on the right.
 fn row(mut v: ui.View<bloodcast.model.Msg>, key: str, label: str, about: str, p: Palette, controls: |mut ui.View<bloodcast.model.Msg>| -> ()) {
     v.row(key, ui.Box { min_h: 42.0, align: .Center, gap: 10.0, pad: ui.Insets.xy(PAD, 9.0) }) { mut v =>
         v.col("words", ui.Box { gap: 2.0 }) { mut v =>
@@ -304,7 +298,6 @@ fn row(mut v: ui.View<bloodcast.model.Msg>, key: str, label: str, about: str, p:
     }
 }
 
-/// Text that wraps.
 fn line(mut v: ui.View<bloodcast.model.Msg>, key: str, text: str, font: ui.Font, color: ui.Color) {
     let style = v.style(ui.Style { font, color: .Some(color) })
     v.text_box(key, text, .Fill, .Hug, style)
@@ -343,14 +336,12 @@ fn button_for(mut v: ui.View<bloodcast.model.Msg>, key: str, label: str, p: Pale
     v.button_box(key, label, .Fixed { pt: v.measure_text(label, BODY) + 24.0 }, .Fixed { pt: BUTTON_H }, style, move msg)
 }
 
-/// A button whose label needs more words for a screen reader.
 fn small_button(mut v: ui.View<bloodcast.model.Msg>, key: str, label: str, meaning: str, p: Palette, move msg: bloodcast.setup.Msg) {
     let style = button_style(mut v, key, ui.Font { size_pt: 11.5, align: .Center }, p)
     v.button_box(key, label, .Fixed { pt: v.measure_text(label, BODY) + 22.0 }, .Fixed { pt: 20.0 }, style, .Setup { msg })
     v.describe(0, meaning)
 }
 
-/// A switch like those of macOS. `label` is only for screen readers: the row says it already.
 fn toggle(mut v: ui.View<bloodcast.model.Msg>, key: str, label: str, on: bool, p: Palette, move msg: bloodcast.setup.Msg) {
     let w: f32 = 38.0
     let h: f32 = 22.0

@@ -21,7 +21,6 @@ test "shortcuts are written the way macOS writes them" {
 test "shortcuts that would take away ordinary typing, or that apps need, are refused" {
     for mods in ["", "s", "o", "so", "c"] { assert !key(0, mods).problem().is_empty() }
     for mods in ["t", "cs", "co", "ct", "ot", "csot"] { assert key(0, mods).problem().is_empty() }
-    // Space is where launchers live.
     for mods in ["c", "o", "t", "cs"] { assert key(bloodcast.keys.SPACE, mods).problem().is_empty() }
     for mods in ["", "s"] { assert !key(bloodcast.keys.SPACE, mods).problem().is_empty() }
     assert key(96, "").problem().is_empty()
@@ -30,13 +29,9 @@ test "shortcuts that would take away ordinary typing, or that apps need, are ref
 test "the shortcuts of macOS are read from its records" {
     let records: Vec<u8> = [
         49, 0, 0, 1, 0, 0
-        // Without a key.
         0xff, 0xff, 0, 1, 0, 0
-        // Fn+E, which is not E.
         14, 0, 0, 0, 2, 0
-        // Ctrl+Left, which always carries the mark of Fn.
         123, 0, 0, 0x10, 2, 0
-        // Cut short.
         49, 0, 0
     ]
     let taken = bloodcast.keys.read_system(records)

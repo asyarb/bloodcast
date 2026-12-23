@@ -1,4 +1,3 @@
-/// The settings window: its rules, and real input events sent through the drawn window.
 namespace bloodcast.setup.tests
 
 const HOMES: [str; 2] = ["/Users/me", "/private/me"]
@@ -27,7 +26,6 @@ priv fn Window.key(mut p: Window, key: ui.KeyIn) {
 
 priv fn send(mut s: bloodcast.model.State, move msg: bloodcast.setup.Msg) { s.update(.Setup { msg }) }
 
-/// The settings of someone who has used Bloodcast before.
 priv fn shown() -> bloodcast.model.State {
     let s = bloodcast.model.State {}
     s.settings.welcomed = true
@@ -41,7 +39,6 @@ priv fn window(move s: bloodcast.model.State) -> Window {
     p
 }
 
-/// How many times the settings were to be saved.
 priv fn saves(s: bloodcast.model.State) -> u64 {
     let n: u64 = 0
     for c in s.chores { if c is .SaveSettings { .. } { n += 1 } }
@@ -99,14 +96,12 @@ test "while Spotlight has Cmd+Space, Option+Space works, and the switch comes by
     bloodcast.setup.set_taken(mut s, [])
     assert s.panel_keys().show_keys() == "⌘Space"
     assert bloodcast.setup.banner(s).map { move b => b.title } == .Some("⌘Space now opens Bloodcast")
-    // The choice itself never changed.
     assert saves(s) == 0
 }
 
 test "a recorded shortcut applies at once and is saved" {
     let s = shown()
     send(mut s, .Record { which: .Panel })
-    // While recording, the keys of the old one must arrive too.
     let (panel, clips) = s.claims()
     assert panel is .None && clips is .None
     bloodcast.setup.pressed(mut s, key(40, "K"))
@@ -130,7 +125,6 @@ test "a shortcut that cannot be used says why, and recording goes on" {
     assert s.setup.recording is .None
     assert s.setup.key_problem.is_empty()
     assert saves(s) == 0
-    // The clipboard history cannot take the keys that open Bloodcast, now or later.
     send(mut s, .Record { which: .Clips })
     for k in [bloodcast.keys.option_space(), bloodcast.keys.cmd_space()] {
         bloodcast.setup.pressed(mut s, k)
@@ -191,7 +185,6 @@ test "folders are left out relative to the home folder, and only where that make
     bloodcast.setup.exclude(mut s, "/private/me/Movies", HOMES[..])
     assert s.setup.folder_problem == ""
     assert s.settings.excluded == ["Movies", "Work/old"]
-    // A folder takes the place of those inside it.
     bloodcast.setup.exclude(mut s, "/Users/me/Work", HOMES[..])
     assert s.settings.excluded == ["Movies", "Work"]
     bloodcast.setup.exclude(mut s, "/Users/me/Work/new", HOMES[..])
@@ -248,7 +241,6 @@ test "the user is told once about a folder that macOS keeps closed" {
     s.set_refused(["Desktop", "Documents"])
     s.update(.Toggle)
     assert s.notice == ""
-    // Allowed, and refused again later.
     s.set_refused([])
     s.set_refused(["Desktop"])
     assert s.tell_refused
@@ -256,7 +248,6 @@ test "the user is told once about a folder that macOS keeps closed" {
 
 test "the window works with the keyboard alone" {
     let p = window(shown())
-    // The first two controls record the shortcuts, and the third turns the second one off.
     p.key(.Tab)
     p.key(.Enter)
     assert p.s.setup.recording == .Some(.Panel)
@@ -307,7 +298,6 @@ test "every state of the window can be drawn, light and dark" {
         s.setup.doomed = .Some(.Usage)
         bloodcast.setup.set_taken(mut s, bloodcast.keys.read_system(CMD_SPACE_TAKEN[..]))
         let p = window(move s)
-        // Every part has something to press, and drawing did not change that.
         p.key(.Escape)
         assert !p.s.setup.open
     }

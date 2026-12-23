@@ -1,5 +1,4 @@
 #!/bin/bash
-# Rebuilds every icon output from src/. Needs Xcode 26 or later; installs nothing.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -8,7 +7,6 @@ ictool="$(xcode-select -p)/../Applications/Icon Composer.app/Contents/Executable
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
-# 1. Layered icon
 rm -rf Bloodcast.icon Bloodcast.iconset Bloodcast.icns menubar previews
 mkdir -p Bloodcast.icon/Assets Bloodcast.iconset menubar previews
 cp src/icon.json Bloodcast.icon/icon.json
@@ -41,7 +39,6 @@ icon_512x512@2x 1024 824
 SIZES
 iconutil -c icns Bloodcast.iconset -o Bloodcast.icns
 
-# 3. Menu bar glyph, as template images
 cp src/menubar.svg menubar/BloodcastTemplate.svg
 for scale in 1 2 3; do
   suffix=""; [ "$scale" = 1 ] || suffix="@${scale}x"
@@ -49,7 +46,6 @@ for scale in 1 2 3; do
     --out "menubar/BloodcastTemplate$suffix.png" >/dev/null
 done
 
-# 4. Previews of each appearance
 for r in Default Dark ClearLight ClearDark TintedLight TintedDark; do
   render "$r" 512 "previews/$r.png"
 done

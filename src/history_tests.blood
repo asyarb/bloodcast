@@ -128,14 +128,12 @@ test "a damaged file is set aside and history starts empty" {
             assert bloodcast.history.load(DIR) == bloodcast.history.History {}
             assert !std.sys.Fs.exists("$DIR/history.json")?
             assert std.sys.Fs.read_text("$DIR/history.damaged.json")? == text
-            // Learning goes on.
             bloodcast.history.save(sample(), DIR)?
             assert bloodcast.history.load(DIR) == sample()
         }
     }
 }
 
-/// The permissions of the folder and of the file, and how many files there are, after saving twice.
 priv fn save_twice(dir: str) -> (u16, u16, u64) needs { std.sys.Fs } fails { std.sys.IoError } {
     bloodcast.history.save(sample(), dir)?
     bloodcast.history.save(sample(), dir)?
@@ -149,7 +147,6 @@ test "on a real disk, only the user can read the file, also after it is replaced
         let t = std.r#test.TempDir.with_prefix("bloodcast")?
         let got = try save_twice(std.path.join(t.path(), "new/data"))
         std.r#test.TempDir.close(move t)?
-        // 0700, 0600, and no temporary file left behind.
         assert got? == (448, 384, 1)
     }
 }

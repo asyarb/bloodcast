@@ -1,4 +1,3 @@
-/// Draws the panel, and turns input into messages.
 namespace bloodcast.view
 
 pub const TOGGLE_HOTKEY: u32 = 1
@@ -31,7 +30,6 @@ fn palette(dark: bool) -> Palette {
 
 pub fn query_field() -> ui.Id { ui.key("panel").child("search").child("query") }
 
-/// Applies `msg`, and keeps the keyboard in the text field.
 pub fn update(mut s: bloodcast.model.State, move msg: bloodcast.model.Msg, mut cmds: ui.Cmds<bloodcast.model.Msg>) {
     let refocus = msg is .Press { .. } || msg is .KeepTyping
     s.update(move msg)
@@ -107,7 +105,6 @@ fn message(mut v: ui.View<bloodcast.model.Msg>, key: str, text: str, style: ui.S
     }
 }
 
-/// Sentences above the list. Each is short enough for one line.
 fn lines(mut v: ui.View<bloodcast.model.Msg>, s: bloodcast.model.State, p: Palette) {
     let all = s.lines()
     if all.is_empty() { return }
@@ -121,7 +118,6 @@ fn lines(mut v: ui.View<bloodcast.model.Msg>, s: bloodcast.model.State, p: Palet
     }
 }
 
-/// The keys of the clipboard history. A click does what the second one does.
 fn footer(mut v: ui.View<bloodcast.model.Msg>, text: str, p: Palette) {
     let style = v.style(ui.Style { font: SMALL, color: .Some(p.quiet) })
     v.row("footer", ui.Box { h: .Fixed { pt: bloodcast.model.FOOTER_H }, pad: ui.Insets.xy(18.0, 0.0) }) { mut v => v.text("text", text, style) }
@@ -134,7 +130,6 @@ fn footer(mut v: ui.View<bloodcast.model.Msg>, text: str, p: Palette) {
     }
 }
 
-/// Only the rows on screen are declared, so the length of the list does not matter.
 fn list(mut v: ui.View<bloodcast.model.Msg>, s: bloodcast.model.State, p: Palette) {
     let row_h = bloodcast.model.ROW_H
     let count = s.results.len()
@@ -193,7 +188,6 @@ fn symbol(mut v: ui.View<bloodcast.model.Msg>, name: str, p: Palette) {
     v.icon("icon", name, ui.Size { w: ICON, h: ICON }, ui.IconSpec { kind: .Symbol, pt_size: 20.0, tint: .Color { color: p.text } })
 }
 
-/// A click acts when the button comes up on the same row, as buttons do.
 fn respond(e: ui.InputEvent, index: u64) -> ui.Reply<bloodcast.model.Msg> {
     match e.kind {
         .Down { button: .Left, .. } => .Send(.Press { index })

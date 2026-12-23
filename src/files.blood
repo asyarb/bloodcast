@@ -1,18 +1,12 @@
-/// Builds the index of the home folder, brings it up to date with the disk, and saves it between runs.
 namespace bloodcast.files
 
-/// What stays out of the index, besides hidden items. Data, so that settings can add to it.
 @derive(Eq, Show)
 pub struct Rules {
-    /// Folders left out by path, relative to the home folder.
     pub paths: Vec<str>
-    /// Names of folders that only tools write to, left out everywhere. Compared without regard to case.
     pub names: Vec<str>
     /// Names left out only inside a project, because people use them for folders of their own too.
     pub project_names: Vec<str>
-    /// A folder with one of these in it is a project.
     pub project_marks: Vec<str>
-    /// Extensions of folders that macOS shows as one item.
     pub bundles: Vec<str>
 }
 
@@ -39,7 +33,6 @@ pub fn Rules.standard() -> Rules {
     }
 }
 
-/// Changes with the rules, so that an index made under other rules is not used.
 pub fn Rules.fingerprint(r: Rules) -> u64 {
     let h = std.hash.Xxh64.new(0)
     h.update(listed(r.paths))
@@ -62,9 +55,7 @@ pub struct Changed { pub path: str, pub below: bool }
 
 priv enum Listing {
     Found { items: Vec<bloodcast.index.Found> }
-    /// There is no such folder any more.
     Missing
-    /// macOS or the folder's permissions do not let us look.
     Refused
     /// Something else went wrong, which may pass.
     Failed
@@ -79,7 +70,6 @@ priv const ERANGE: i64 = 34
 priv const RECORD: u64 = 12
 priv const LARGEST_LISTING: u64 = 268435456
 
-/// The items in `path` that belong in the index, in no useful order.
 priv fn list(path: str, root: str, rules: Rules) -> Listing needs { bloodcast.mac.Disk } {
     let size: u64 = 32768
     loop {
@@ -135,14 +125,12 @@ priv fn is_bundle(name: str, rules: Rules) -> bool {
     dot > 0 && is_among(name[dot + 1..].clone(), rules.bundles)
 }
 
-/// Reads the whole home folder, whose real path is `root`, except below the top-level folders in `later`.
 pub fn scan(root: str, rules: Rules, later: [str]) -> bloodcast.index.Index needs { bloodcast.mac.Disk, std.tasks.Tasks } {
     let ix = bloodcast.index.Index.new(root, 0)
     fill(mut ix, [0], rules, later)
     ix
 }
 
-/// Which of the folders that macOS guards cannot be looked into. Those that the user left out do not count.
 pub fn refused(root: str, rules: Rules) -> Vec<str> needs { bloodcast.mac.Disk } {
     let out: Vec<str> = []
     for name in GUARDED { if !rules.paths.contains(name) && list(std.path.join(root, name), root, rules) is .Refused { out.push(name.clone()) } }
@@ -169,7 +157,6 @@ priv fn fill(mut ix: bloodcast.index.Index, folders: [u32], rules: Rules, later:
 /// How much a date must move, in seconds, to be worth a change. A log that grows all day is not news.
 priv const DATE_MATTERS: u32 = 3600
 
-/// Compares these folders with the disk, brings `ix` up to date, and returns what it did.
 pub fn sync(
     mut ix: bloodcast.index.Index,
     changed: [Changed],
@@ -240,7 +227,6 @@ pub fn sync(
     change
 }
 
-/// Reads what `watch_next` wrote.
 pub fn read_changed(records: [u8]) -> Vec<Changed> {
     let out: Vec<Changed> = []
     loop (at: u64 = 0) {
@@ -251,11 +237,9 @@ pub fn read_changed(records: [u8]) -> Vec<Changed> {
     }
 }
 
-/// An index file that is not whole, not ours, or made for another folder, rules or version.
 @derive(Copy)
 pub struct Unusable {}
 
-/// Goes up when the layout of the file changes.
 priv const VERSION: u32 = 1
 priv const MAGIC: u32 = 0x78646c42
 priv const FILE: str = "files.index"
@@ -281,7 +265,6 @@ pub fn encode(ix: bloodcast.index.Index, rules: Rules) -> std.bytes.Bytes {
     out
 }
 
-/// Fails on anything `encode` could not have written for this folder and these rules.
 pub fn decode(bytes: [u8], root: str, rules: Rules) -> bloodcast.index.Index fails { Unusable } {
     let header: u64 = 24
     if bytes.len() < header + 4 { fail Unusable {} }
@@ -311,8 +294,6 @@ pub fn decode(bytes: [u8], root: str, rules: Rules) -> bloodcast.index.Index fai
     ix
 }
 
-/// The index saved in `dir`, or `.None` if there is none that can be used. It can always be made again, so a bad
-/// one is not worth keeping.
 pub fn load(dir: str, root: str, rules: Rules) -> Option<bloodcast.index.Index> needs { std.sys.Fs } {
     try {
         let bytes = std.sys.Fs.read_regular_bounded(std.path.join(dir, FILE), MAX_FILE)?

@@ -1,23 +1,16 @@
-/// The emoji and symbols that can be found and copied. The data is in `emoji_table.blood`. No I/O.
 namespace bloodcast.emoji
 
-/// What limits a search to emoji and symbols, typed first.
 pub const PREFIX: str = ":"
 
 pub struct Entry {
-    /// `Emoji` or `Symbol`.
     pub kind: bloodcast.model.ItemKind
-    /// What is copied. It also identifies the entry in history.
     pub text: str
     pub name: str
-    /// The name in small letters.
     priv plain: str
-    /// More words to find it by, in small letters.
     priv extra: str
 }
 
 pub struct Table {
-    /// Equally good matches keep this order.
     pub entries: Vec<Entry>
     priv places: Map<str, u64>
 }
@@ -26,7 +19,6 @@ pub fn Table.empty() -> Table { Table { entries: [], places: Map.new() } }
 
 pub fn Table.standard() -> Table { read(TABLE) }
 
-/// Reads lines as `emoji/generate.py` writes them, skipping any that are not.
 priv fn read(text: str) -> Table {
     let t = Table.empty()
     for line in text.lines() {
@@ -39,18 +31,14 @@ priv fn read(text: str) -> Table {
     t
 }
 
-/// Where the entry for exactly `text` is.
 pub fn Table.place(t: Table, text: str) -> Option<u64> { t.places.lookup(text) }
 
-/// The part of a normalised query after the prefix, or `.None` if the query is not limited to emoji.
 pub fn wanted(query: str) -> Option<str> {
     if query.starts_with(PREFIX) { .Some(query[PREFIX.len()..].trim().clone()) } else { .None }
 }
 
-/// Which words of an entry count.
 @derive(Copy, Eq)
 pub enum Reach {
-    /// The query's words may be the beginnings of the entry's.
     Beginnings
     /// Every word must be complete. Ordinary searches use this, so that half a file name brings up no emoji.
     WholeWords

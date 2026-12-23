@@ -1,9 +1,7 @@
-/// Scanning, keeping up and saving, on a real folder made for each test.
 namespace bloodcast.files.tests
 
 priv fn rules() -> bloodcast.files.Rules { bloodcast.files.Rules.standard() }
 
-/// The real path of a new folder.
 priv fn temp() -> str needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
     let t = std.r#test.TempDir.with_prefix("bloodcast")?
     std.sys.Fs.resolve(std.r#test.TempDir.keep(move t))?
@@ -13,7 +11,6 @@ priv fn clear(root: str) needs { std.sys.Fs, std.sys.Stdio } {
     std.sys.Fs.remove_tree(root) catch { std.sys.IoError { .. } => std.sys.Stdio.eprintln("could not remove $root") }
 }
 
-/// Makes these files, and the folders they are in, below `root`. A path that ends in `/` is a folder.
 priv fn make(root: str, paths: [str]) needs { std.sys.Fs } fails { std.sys.IoError } {
     for p in paths {
         let full = "$root/$p"
@@ -33,7 +30,6 @@ priv fn paths(ix: bloodcast.index.Index) -> Vec<str> {
     out
 }
 
-/// Tells `sync` that the contents of these folders changed.
 priv fn sync(mut ix: bloodcast.index.Index, folders: [str]) -> bloodcast.index.Change needs { bloodcast.mac.Disk, std.tasks.Tasks } {
     let changed: Vec<bloodcast.files.Changed> = []
     for f in folders { changed.push(bloodcast.files.Changed { path: if f.is_empty() { ix.root.clone() } else { "${ix.root}/$f" }, below: false }) }
@@ -74,7 +70,6 @@ test "a folder that may not be read is listed without its contents, and the rest
         let root = temp()?
         defer { clear(root) }
         make(root, ["open/b.txt"])?
-        // Files can be made in it and opened, but it cannot be listed.
         std.sys.Fs.create_dir_mode("$root/closed", 192)?
         std.sys.Fs.create_dir("$root/closed/secret")?
         let ix = bloodcast.files.scan(root, rules(), [])
@@ -175,7 +170,6 @@ test "a saved index comes back whole, without what was gone" {
         assert paths(back) == ["a", "a/b.txt", "dated.txt", "é.md"]
         assert back.changed_at((back.resolve(["/Users/me/dated.txt"])[0] ?? 0).to_u64()) == 1234
         assert !(back.kind(1) is .File)
-        // Made for another home folder, or under other rules.
         assert bloodcast.files.load("/data/Bloodcast", "/Users/you", rules()) is .None
         let stricter = rules()
         stricter.names.push("attic")
@@ -184,7 +178,6 @@ test "a saved index comes back whole, without what was gone" {
     }
 }
 
-/// `bytes` with a right checksum, so that what comes after the checksum is tested too.
 priv fn sealed(move bytes: Vec<u8>) -> Vec<u8> {
     let sum = std.hash.crc32c(bytes[..bytes.len() - 4])
     let at = bytes.len() - 4
@@ -200,7 +193,6 @@ test "a damaged index file is refused, wherever the damage is, and never a crash
         let bad = good.clone()
         bad[at] = bad[at] ^ 0x81
         assert (try bloodcast.files.decode(bad, ix.root, rules())).is_err()
-        // With the checksum made right, a changed name or date may pass, but it must not trap.
         if (try bloodcast.files.decode(sealed(bad.clone()), ix.root, rules())).is_err() { refused += 1 }
         assert (try bloodcast.files.decode(good[..at], ix.root, rules())).is_err()
     }

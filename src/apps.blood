@@ -1,4 +1,3 @@
-/// Finds installed apps.
 namespace bloodcast.apps
 
 const FINDER: str = "/System/Library/CoreServices/Finder.app"
@@ -8,13 +7,10 @@ const SYSTEM_TOOLS: str = "/System/Library/CoreServices/Applications"
 /// How many folders deep below a root to look, for example `Applications/Vendor/Suite`.
 const MAX_DEPTH: u64 = 4
 
-/// The folders that hold apps, subfolders included.
 pub fn roots(home: str) -> Vec<str> {
     ["/Applications", "/System/Applications", SYSTEM_TOOLS, std.path.join(home, "Applications")]
 }
 
-/// Every app under `roots` plus Finder, named after its file and in no useful order; see `sort`. Folders
-/// that are missing or unreadable are skipped, and an app reached twice through a link is listed once.
 pub fn scan(home: str) -> Vec<bloodcast.model.Item> needs { std.sys.Fs } {
     let real: Vec<str> = []
     let links: Vec<str> = []
@@ -55,7 +51,6 @@ priv fn add(path: str, home: str, mut seen: Set<str>, mut items: Vec<bloodcast.m
     })
 }
 
-/// Sorts by name, ignoring case, then by path. Search keeps this order between equal matches.
 pub fn sort(mut items: Vec<bloodcast.model.Item>) {
     items.sort_by { a, b =>
         let by_name = std.text.cmp(std.text.lower(a.name), std.text.lower(b.name))
@@ -81,7 +76,6 @@ pub fn separate_twins(mut items: Vec<bloodcast.model.Item>) {
 /// bundles all the time, which cannot.
 pub fn affects_list(path: str) -> bool { !std.text.lower(path).contains(".app/") }
 
-/// The app's file name without `.app`.
 priv fn file_name(path: str) -> str {
     without_suffix(std.path.relative(std.path.parent(path) ?? "/", path), ".app")
 }
@@ -96,7 +90,6 @@ pub fn without_suffix(name: str, suffix: str) -> str {
     }
 }
 
-/// `folder` as Finder would show it: `~` for home, and no `.localized` marker.
 pub fn describe_folder(folder: str, home: str) -> str {
     let shown = without_suffix(folder, ".localized")
     if shown == home || shown.starts_with("$home/") { "~${shown[home.len()..]}" } else { shown }

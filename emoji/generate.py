@@ -21,7 +21,6 @@ EMOJI_STYLE = "\ufe0f"
 JOINER = "\u200d"
 SKIN_TONES = {chr(code) for code in range(0x1F3FB, 0x1F400)}
 
-# The files the table is made from, with their SHA-256. Change these together with README.md.
 SOURCES = {
     "emoji-test.txt": "8f3735cda1f92a779d78af67cf86066bb1f07143dc22f2ac29394d9bc57ab21a",
     "annotations.json": "6b6b6e0e5f211bc31cf3fa39f385d80dea6cd19ee19bbc6db9071fce3ae5d360",
@@ -91,7 +90,6 @@ class Range(ctypes.Structure):
 
 
 class Drawing:
-    """Asks CoreText what this Mac can draw."""
 
     def __init__(self):
         self.cf = ctypes.CDLL("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
@@ -124,7 +122,6 @@ class Drawing:
         return self.cf.CFStringCreateWithCString(None, text.encode(), 0x08000100)
 
     def glyphs(self, text, font):
-        """The (font name, glyph) pairs `text` is drawn with."""
         keys, values = (c_void_p * 1)(self.font_key), (c_void_p * 1)(font)
         copy_key = ctypes.addressof(ctypes.c_char.in_dll(self.cf, "kCFTypeDictionaryKeyCallBacks"))
         copy_value = ctypes.addressof(ctypes.c_char.in_dll(self.cf, "kCFTypeDictionaryValueCallBacks"))
@@ -161,7 +158,6 @@ class Drawing:
 
 
 def plain(name):
-    """Unicode shouts its names. Only Greek needs its capital back."""
     return name.lower().replace("greek", "Greek")
 
 
@@ -173,7 +169,6 @@ def read(folder, name):
 
 
 def keywords(folder):
-    """Unicode's English name and search words for each character, without its emoji style mark."""
     found = {}
     for file, key in [("annotations.json", "annotations"), ("annotationsDerived.json", "annotationsDerived")]:
         for text, entry in json.loads(read(folder, file))[key]["annotations"].items():
@@ -211,7 +206,6 @@ def symbols(drawing, taken, known):
 
 def lines(kind, entries):
     for text, name, words in entries:
-        # Each word once, and none that the name already has.
         named = re.split(r"[\s:,]+", name.lower())
         extra = dict.fromkeys(word for word in re.split(r"[\s:,]+", words.lower()) if word and word not in named)
         fields = [kind, text, name[0].upper() + name[1:], " ".join(w for w in extra if not set(w) & set('"\\$'))]

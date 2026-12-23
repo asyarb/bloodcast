@@ -1,4 +1,3 @@
-/// App state, and how messages change it. No I/O, so tests need no window.
 namespace bloodcast.model
 
 @derive(Copy, Eq, Show)
@@ -9,88 +8,57 @@ pub enum ItemKind {
     Emoji
     Symbol
     Web
-    /// Opens the clipboard history. Found among the apps.
     Clipboard
-    /// Opens the settings window. Found among the apps.
     Settings
-    /// Quits Bloodcast. Found among the apps, but only by typing `quit`.
     Quit
-    /// A copied text. Only ever in the clipboard history's own list.
     Clip
-    /// A line of the pages about the clipboard history that does something.
     Choice
 }
 
-/// Something the user can find and act on.
 @derive(Eq, Show)
 pub struct Item {
     pub kind: ItemKind
-    /// Shown, and matched against the query.
     pub name: str
-    /// What is acted on: the absolute path to open, the characters to copy, the web address, or for a clip its name.
-    /// Unique, so it also identifies the item, in history too.
     pub path: str
-    /// Quiet text beside the name, to tell two items with the same name apart.
     pub detail: str
 }
 
 @derive(Copy, Eq, Show)
 pub enum Action {
-    /// What the item is for: opening it, copying an emoji, symbol or clip, or searching the web.
     Open
-    /// Shows it in Finder. Only for apps, files and folders.
     Reveal
 }
 
-/// Something the user asked for. `query` is what had been typed, for history to learn from.
 pub struct Request { pub action: Action, pub item: Item, pub query: str }
 
-/// What the panel shows below the text field.
 @derive(Copy, Eq, Show)
 pub enum Page {
-    /// The ordinary search.
     Search
-    /// The clipboard history.
     Clips
-    /// What the clipboard history is, and turning it on. Shown in place of the list while it is off.
     About
-    /// Clearing the clipboard history and turning it off.
     Options
 }
 
 pub enum Msg {
-    /// The global shortcut.
     Toggle
-    /// The global shortcut for the clipboard history.
     ToggleClips
-    /// Goes to the page for clearing the clipboard history and turning it off.
     ShowOptions
-    /// Deletes the selected clip.
     Delete
-    /// Esc: clears the text, goes back from the options, or hides the panel.
     Dismiss
     /// Whether the panel has the keyboard. Also sent when only its size changed.
     Focus { focused: bool }
     Edit { text: str }
     Up
     Down
-    /// Acts on the selected result.
     Act { action: Action }
-    /// The mouse went down on a result.
     Press { index: u64 }
-    /// The mouse came up on the result it went down on.
     Click { index: u64 }
-    /// The wheel or trackpad moved the list by `dy` points.
     Scroll { dy: f32 }
     /// Input that would have moved the keyboard out of the text field, and must do nothing else.
     KeepTyping
-    /// The user, macOS or the terminal asked the app to stop.
     Quit
-    /// The shim has something to report.
     Asked
-    /// Something in the settings window.
     Setup { msg: bloodcast.setup.Msg }
-    /// The worker has put at least one result in its outbox.
     WorkerReady
 }
 
@@ -107,11 +75,9 @@ pub struct State {
     /// Whether the panel has had the keyboard since it was last opened, and still does.
     pub focused: bool = false
     pub query: str = ""
-    /// Every installed app, sorted by name.
     pub apps: Vec<Item> = []
     /// False until the first scan arrives, so an empty list is not mistaken for "no matches".
     pub loaded: bool = false
-    /// Everything that can be found in the home folder.
     pub files: bloodcast.index.Index = bloodcast.index.Index.empty()
     /// False until a saved index or the first scan arrives.
     pub indexed: bool = false
@@ -119,19 +85,13 @@ pub struct State {
     pub history: bloodcast.history.History = bloodcast.history.History {}
     /// False until the saved history arrives, so its absence is not mistaken for a first run.
     pub remembers: bool = false
-    /// The time that habits are judged at, in seconds since 1970. Set by the main loop at each opening.
     pub now: u64 = 0
     pub page: Page = .Search
     pub settings: bloodcast.settings.Settings = bloodcast.settings.Settings {}
-    /// The settings window.
     pub setup: bloodcast.setup.Setup = bloodcast.setup.Setup {}
-    /// The shortcuts that macOS uses itself.
     pub taken: Vec<bloodcast.keys.Shortcut> = []
-    /// The shortcuts that macOS refused.
     pub blocked: Vec<bloodcast.keys.Shortcut> = []
-    /// The folders that macOS keeps Bloodcast out of.
     pub refused: Vec<str> = []
-    /// Whether the user has yet to be told about them.
     pub tell_refused: bool = false
     pub clips: bloodcast.clipboard.Clips = bloodcast.clipboard.Clips {}
     /// False until the saved clips have been loaded. Nothing is recorded before.
@@ -143,29 +103,20 @@ pub struct State {
     pub access: bloodcast.clipboard.Access = .Allowed
     /// Whether the last copy could be saved.
     pub saving: bool = true
-    /// Where the clips are saved, as the user would write it.
     pub folder: str = ""
-    /// Work for the thread that keeps the clips and the settings.
     pub chores: Vec<bloodcast.clipboard.Chore> = []
-    /// What the list shows: matches, or the most-used items while nothing is typed.
     pub results: Vec<Item> = []
     /// Past the end of `results` if nothing is selected.
     pub selected: u64 = 0
-    /// How far the list is scrolled, in points.
     pub scroll: f32 = 0.0
-    /// Something that went wrong, shown until the next edit or opening.
     pub notice: str = ""
     pub dark: bool = true
     /// The panel's top left corner (AppKit points, y up). The top stays put as the height changes.
     pub left: f32 = 0.0
     pub top: f32 = 0.0
-    /// Work the main loop has yet to do or hand to a worker.
     pub requests: Vec<Request> = []
-    /// Set when a worker result is waiting to be collected by the main loop.
     pub collect: bool = false
-    /// The same for a report of the shim.
     pub asked: bool = false
-    /// Set when the app has to stop.
     pub quitting: bool = false
     pub matcher: fuzzy.Matcher = fuzzy.Matcher.new(.Insensitive)
 }
@@ -173,17 +124,12 @@ pub struct State {
 pub const PANEL_W: f32 = 680.0
 pub const FIELD_H: f32 = 60.0
 pub const ROW_H: f32 = 46.0
-/// Space above and below the list.
 pub const LIST_PAD: f32 = 8.0
-/// Height of a line of text shown in place of, or above, the list.
 pub const MESSAGE_H: f32 = 44.0
-/// Height of one line of an explanation, and the space below the last.
 pub const LINE_H: f32 = 22.0
 pub const LINES_PAD: f32 = 8.0
-/// Height of the line below the clipboard history that says which keys work there.
 pub const FOOTER_H: f32 = 32.0
 const MAX_ROWS: u64 = 8
-/// How far down the display the panel's top edge sits.
 const TOP_FRACTION: f32 = 0.22
 
 pub fn State.update(mut s: State, move msg: Msg) {
@@ -225,7 +171,6 @@ pub fn State.update(mut s: State, move msg: Msg) {
     }
 }
 
-/// Starts opening with an empty query. `notice` explains why the panel opened by itself, if it did.
 fn State.open(mut s: State, notice: str) {
     s.page = .Search
     s.set_query("")
@@ -240,7 +185,6 @@ fn State.open(mut s: State, notice: str) {
     s.phase = .Opening
 }
 
-/// Shows that something failed, in the settings window if that is open, and otherwise in the panel, which opens for it.
 pub fn State.report(mut s: State, message: str) {
     if s.setup.open && s.phase is .Hidden {
         s.setup.trouble = message.clone()
@@ -249,28 +193,24 @@ pub fn State.report(mut s: State, message: str) {
     if s.phase is .Hidden { s.open(message) } else { s.notice = message.clone() }
 }
 
-/// Replaces the app list.
 pub fn State.set_apps(mut s: State, move apps: Vec<Item>) {
     s.apps = apps
     s.loaded = true
     s.refresh()
 }
 
-/// Replaces the file index.
 pub fn State.set_files(mut s: State, move files: bloodcast.index.Index) {
     s.files = files
     s.indexed = true
     s.refresh()
 }
 
-/// Brings the file index up to date.
 pub fn State.change_files(mut s: State, change: bloodcast.index.Change) {
     s.files.apply(change)
     // A hidden panel searches again when it opens.
     if s.phase is .Open { s.refresh() }
 }
 
-/// Takes the history that was saved by earlier runs.
 pub fn State.set_history(mut s: State, move history: bloodcast.history.History) {
     s.history = history
     s.remembers = true
@@ -327,7 +267,6 @@ fn State.is_ready(s: State) -> bool { s.loaded && s.indexed }
 
 fn State.wants_emoji(s: State) -> bool { s.query.trim().starts_with(bloodcast.emoji.PREFIX) }
 
-/// Selects result `index`, or the last one if there are fewer, and scrolls just enough to show it.
 fn State.select(mut s: State, index: u64) {
     if s.results.is_empty() { return }
     s.selected = std.num.min(index, s.results.len() - 1)
@@ -342,7 +281,6 @@ fn State.scroll_to(mut s: State, y: f32) {
     s.scroll = std.num.clamp(y, 0.0, most)
 }
 
-/// Queues `action` on the selected result and hides the panel. Does nothing without one, or if it cannot be done.
 fn State.act(mut s: State, action: Action) {
     if s.selected >= s.results.len() { return }
     let item = s.results[s.selected].clone()
@@ -368,7 +306,6 @@ fn State.act(mut s: State, action: Action) {
 
 pub fn State.list_height(s: State) -> f32 { std.num.min(s.results.len(), MAX_ROWS).to_f32() * ROW_H }
 
-/// What to say instead of results, or `""` when there are some or they are about to appear.
 pub fn State.placeholder(s: State) -> str {
     if !s.results.is_empty() { return "" }
     if s.page is .Clips {
@@ -382,7 +319,6 @@ pub fn State.placeholder(s: State) -> str {
     "Still looking through your apps and files…"
 }
 
-/// The panel fits its contents.
 pub fn State.height(s: State) -> f32 {
     let h = FIELD_H
     if !s.notice.is_empty() { h += MESSAGE_H }
@@ -394,10 +330,8 @@ pub fn State.height(s: State) -> f32 {
     h
 }
 
-/// The panel's bottom left corner, which is how AppKit places a window.
 pub fn State.origin(s: State) -> ui.app.Point { ui.app.Point.new(s.left, s.top - s.height()) }
 
-/// Finishes opening with a list that is right for `now`, on the display whose usable area is `x, y, w, h` (AppKit points, y up).
 pub fn State.place(mut s: State, x: f32, y: f32, w: f32, h: f32) {
     s.left = x + (w - PANEL_W) / 2.0
     s.top = y + h * (1.0 - TOP_FRACTION)
@@ -406,20 +340,16 @@ pub fn State.place(mut s: State, x: f32, y: f32, w: f32, h: f32) {
     s.phase = .Open
 }
 
-/// The result that opens the clipboard history.
 pub fn clipboard_item() -> Item { Item { kind: .Clipboard, name: "Clipboard", path: "bloodcast:clipboard", detail: "What you copied" } }
 
-/// The result that opens the settings window.
 pub fn settings_item() -> Item { Item { kind: .Settings, name: "Bloodcast Settings", path: "bloodcast:settings", detail: "⌘," } }
 
 pub fn quit_item() -> Item { Item { kind: .Quit, name: "Quit Bloodcast", path: "bloodcast:quit", detail: "" } }
 
 pub fn State.save_settings(mut s: State) { s.chores.push(.SaveSettings { settings: s.settings.clone() }) }
 
-/// Whether the shortcut that the user wants cannot be used, because macOS uses it itself.
 pub fn State.is_waiting(s: State) -> bool { bloodcast.keys.is_among(s.settings.shortcut, s.taken) }
 
-/// The shortcut that opens Bloodcast now.
 pub fn State.panel_keys(s: State) -> bloodcast.keys.Shortcut {
     if s.is_waiting() || bloodcast.keys.is_among(s.settings.shortcut, s.blocked) { bloodcast.keys.option_space() } else { s.settings.shortcut.clone() }
 }
@@ -433,7 +363,6 @@ pub fn State.claims(s: State) -> (Option<bloodcast.keys.Shortcut>, Option<bloodc
     (.Some(s.panel_keys()), if usable { .Some(clips.clone()) } else { .None })
 }
 
-/// Takes note of the folders that macOS keeps Bloodcast out of. The user is told once about each.
 pub fn State.set_refused(mut s: State, names: Vec<str>) {
     s.refused = names.clone()
     s.tell_refused = names.any { n => !s.settings.refused.contains(n) }
@@ -442,19 +371,15 @@ pub fn State.set_refused(mut s: State, names: Vec<str>) {
     if s.settings.refused.len() != kept { s.save_settings() }
 }
 
-/// The clips to copy from now on carry this number; `.None` while nothing is to be recorded.
 pub fn State.recording(s: State) -> Option<u64> { if s.settings.clipboard && s.clips_loaded { .Some(s.epoch) } else { .None } }
 
-/// Takes the settings that were saved by earlier runs.
 pub fn State.set_settings(mut s: State, move settings: bloodcast.settings.Settings) {
     let on = settings.clipboard
     s.settings = settings
     if on { s.chores.push(.Load) }
 }
 
-/// Takes the saved clips, and starts recording.
 pub fn State.set_clips(mut s: State, move clips: bloodcast.clipboard.Clips) {
-    // Turned off again before they arrived.
     if !s.settings.clipboard { return }
     s.clips = clips
     s.clips_loaded = true
@@ -462,11 +387,9 @@ pub fn State.set_clips(mut s: State, move clips: bloodcast.clipboard.Clips) {
     if s.page is .Clips { s.refresh() }
 }
 
-/// Records a text that was copied in another app, unless it was copied before the history was cleared or turned off.
 pub fn State.copied(mut s: State, epoch: u64, text: str, at: u64) {
     if s.recording() != .Some(epoch) { return }
     s.chores.append_move(s.clips.add(text, at))
-    // A hidden panel searches again when it opens.
     if s.page is .Clips && s.phase is .Open { s.refresh() }
 }
 
@@ -481,7 +404,6 @@ pub fn State.set_access(mut s: State, access: bloodcast.clipboard.Access) {
     }
 }
 
-/// Goes to the clipboard history, or to what it is while it is off.
 fn State.show_clips(mut s: State) { s.show(if s.settings.clipboard { .Clips } else { .About }) }
 
 fn State.show(mut s: State, page: Page) {
@@ -534,7 +456,6 @@ priv fn State.choices(s: State) -> Vec<Item> {
 
 priv fn choice(path: str, name: str) -> Item { Item { kind: .Choice, name: name.clone(), path: path.clone(), detail: "" } }
 
-/// Turns the clipboard history on or off. What is saved stays.
 pub fn State.set_clipboard(mut s: State, on: bool) {
     if s.settings.clipboard == on { return }
     s.settings.clipboard = on
@@ -549,7 +470,6 @@ pub fn State.set_clipboard(mut s: State, on: bool) {
     if on { s.chores.push(.Load) }
 }
 
-/// Deletes every saved clip.
 pub fn State.clear_clips(mut s: State) {
     s.clips = bloodcast.clipboard.Clips {}
     s.saved = 0
@@ -566,10 +486,8 @@ priv fn State.choose(mut s: State, what: str) {
     if what == CANCEL && s.page is .About { s.show(.Search) } else { s.show_clips() }
 }
 
-/// The name macOS gives to the place where reading the clipboard is allowed.
 const WHERE: str = "System Settings > Privacy & Security > Paste from Other Apps"
 
-/// Sentences to show above the list, one a line.
 pub fn State.lines(s: State) -> Vec<str> {
     if s.page is .About {
         return [
@@ -598,10 +516,8 @@ pub fn State.lines(s: State) -> Vec<str> {
     lines
 }
 
-/// Whether `lines` is about something that is wrong.
 pub fn State.lines_warn(s: State) -> bool { s.page is .Clips && (!s.saving || !s.access.may_read()) }
 
-/// Which keys work in the clipboard history, or `""` elsewhere.
 pub fn State.footer(s: State) -> str {
     if !(s.page is .Clips) || !s.clips_loaded { return "" }
     let options = if s.clips.items.is_empty() { "⇧⌘⌫  Turn off…" } else { "⇧⌘⌫  Delete all or turn off…" }

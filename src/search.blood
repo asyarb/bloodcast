@@ -1,10 +1,7 @@
-/// Runs a query over every source and merges the results.
 namespace bloodcast.search
 
-/// More than anyone scrolls through.
 const MAX_RESULTS: u64 = 100
 
-/// How many most-used items to show: as many as fit without scrolling.
 pub const MAX_USED: u64 = 8
 
 /// How many emoji an ordinary search shows at most, and the shortest query that brings up any. The prefix is there for
@@ -12,16 +9,12 @@ pub const MAX_USED: u64 = 8
 priv const MAX_EMOJI: u64 = 3
 priv const MIN_EMOJI_QUERY: u64 = 3
 
-/// Where a result comes from: a place in the app list or the emoji table, or a number in the file index.
 @derive(Copy)
 priv enum Source { App { index: u64 }, Emoji { index: u64 }, File { id: u32 } }
 
 @derive(Copy)
 priv struct Hit { score: bloodcast.rank.Score, from: Source }
 
-/// The items to show for `query` at the time `now`, best first. Equal scores keep the order of `apps`, then go by
-/// path. Only items in `apps`, `files` and `emoji` are ever returned. An empty query gives the most-used items, and one
-/// that starts with `:` only emoji and symbols.
 pub fn run(
     mut m: fuzzy.Matcher,
     query: str,
@@ -93,7 +86,6 @@ pub fn run(
     out
 }
 
-/// The emoji and symbols that match `query`, best first.
 priv fn emoji_hits(
     query: str,
     term: str,
@@ -112,7 +104,6 @@ priv fn emoji_hits(
     hits
 }
 
-/// Emoji and symbols alone. With nothing typed after the prefix, the most used come first, then the table's own order.
 priv fn only_emoji(
     query: str,
     term: str,
@@ -142,7 +133,6 @@ priv fn describe_emoji(e: bloodcast.emoji.Entry) -> bloodcast.model.Item {
 /// With nothing typed everything matches equally, and only habit decides.
 priv const NOTHING_TYPED: bloodcast.rank.Match = bloodcast.rank.Match { tier: .Exact, closeness: 0 }
 
-/// Apps, then emoji, then files.
 priv fn by_source(a: Source, b: Source, files: bloodcast.index.Index) -> Ordering {
     match a {
         .App { index: x } => if b is .App { index: y } { x.cmp(y) } else { .Less }

@@ -37,12 +37,10 @@ const DAY: u64 = 86400
 
 priv fn app(name: str) -> bloodcast.model.Item { bloodcast.model.tests.app(name) }
 
-/// Records `times` picks of an app at the time `at`.
 priv fn pick(mut h: bloodcast.history.History, query: str, name: str, times: u64, at: u64) {
     for _ in 0..times { h.record(bloodcast.history.Pick { query: query.clone(), id: app(name).path, at }) }
 }
 
-/// The names found for `query` among `names`, which are in list order.
 priv fn ranked(h: bloodcast.history.History, query: str, names: [str], now: u64) -> Vec<str> {
     let m = fuzzy.Matcher.new(.Insensitive)
     let apps = [app(n) for n in names]
@@ -91,7 +89,6 @@ test "a pick lifts the shorter queries leading up to it, among equally good matc
     let h = bloodcast.history.History {}
     let names = ["Calculator", "Calendar", "Vocal"]
     assert ranked(h, "ca", names, 0)[0] == "Calculator"
-    // The same number of uses, so only what was typed can separate them.
     pick(mut h, "", "Calculator", 1, 0)
     pick(mut h, "cale", "Calendar", 1, 0)
     assert ranked(h, "ca", names, 0)[0] == "Calendar"
@@ -173,7 +170,6 @@ priv fn kind_name(k: bloodcast.model.ItemKind) -> str {
     }
 }
 
-/// The kinds and names found for `query` among apps and files; files are paths below home.
 priv fn mixed(h: bloodcast.history.History, query: str, names: [str], paths: [str]) -> Vec<str> {
     let m = fuzzy.Matcher.new(.Insensitive)
     let apps = [app(n) for n in names]
@@ -200,7 +196,6 @@ test "habit puts a file on equal terms with apps, and a taught term puts it firs
     assert mixed(h, "note", ["Notes"], paths)[0] == "App Notes"
     h.record(bloodcast.history.Pick { query: "", id: "/Users/me/notes.txt", at: 0 })
     assert mixed(h, "note", ["Notes"], paths)[0] == "File notes.txt"
-    // A better match still wins.
     assert mixed(h, "note", ["Note"], paths)[0] == "App Note"
     h.record(bloodcast.history.Pick { query: "note", id: "/Users/me/x/other notes.txt", at: 0 })
     assert mixed(h, "note", ["Note"], paths)[0] == "File other notes.txt"

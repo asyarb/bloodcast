@@ -1,20 +1,11 @@
-/// Finds the best files and folders for a query, among hundreds of thousands. No I/O.
-///
-/// A search looks at every entry, but stops early: at a mask of the letters in the name, then at whether the letters
-/// come in order, then at whether the entry can still beat the ones kept so far.
 namespace bloodcast.find
 
-/// How many to keep. More than anyone scrolls through.
 pub const LIMIT: u64 = 100
 
-/// Shorter queries match too much to be useful.
 priv const MIN_CHARS: u64 = 2
 
-/// A query, prepared once for all names.
 pub struct Query {
-    /// Small letters, with single spaces.
     priv text: str
-    /// The same without spaces.
     priv letters: str
     priv chars: u64
     /// All its letters, and its first; see `bloodcast.index.letter`.
@@ -40,7 +31,6 @@ pub fn Query.new(text: str) -> Option<Query> {
     .Some(Query { text: text.clone(), letters, chars, mask, head, ascii })
 }
 
-/// A good result: its number in the index, and how well it matches.
 @derive(Copy)
 pub struct Hit { pub id: u32, pub found: bloodcast.rank.Match }
 
@@ -52,7 +42,6 @@ priv struct Kept { rank: u64, hash: u32, id: u32 }
 priv const WORD_START: u64 = 1 << 32
 priv const PREFIX: u64 = 2 << 32
 
-/// The best `LIMIT` entries for `q`, best first.
 pub fn best(mut m: fuzzy.Matcher, q: Query, ix: bloodcast.index.Index, now: u64) -> Vec<Hit> {
     let kept: Vec<Kept> = []
     // What it takes to get in, once there are `LIMIT`.
@@ -102,7 +91,6 @@ priv fn tier_of_rank(n: u64) -> bloodcast.rank.Tier {
     }
 }
 
-/// How well entry `id` matches, if it does.
 pub fn match_one(mut m: fuzzy.Matcher, q: Query, ix: bloodcast.index.Index, id: u32, now: u64) -> Option<bloodcast.rank.Match> {
     match_entry(mut m, q, ix, id.to_u64(), now, false)
 }

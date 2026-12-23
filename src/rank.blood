@@ -1,10 +1,7 @@
-/// Scoring. Pure functions, so ranking can be tested without a window or a disk.
 namespace bloodcast.rank
 
-/// How a query matched a name, weakest first.
 @derive(Copy, Eq, Ord, Show)
 pub enum Tier {
-    /// The letters appear in order, with anything between them.
     Fuzzy
     /// The query starts a later word, or is the words' initials: `code` or `vsc` for Visual Studio Code.
     WordStart
@@ -12,7 +9,6 @@ pub enum Tier {
     Exact
 }
 
-/// How well a query matches a name.
 @derive(Copy, Eq, Show)
 pub struct Match {
     pub tier: Tier
@@ -20,7 +16,6 @@ pub struct Match {
     pub closeness: i64
 }
 
-/// What a candidate is ranked on. Compares field by field, strongest first.
 @derive(Copy, Eq, Ord, Show)
 pub struct Score {
     /// How strongly the query was used for this item before, so a taught item beats every match.
@@ -57,7 +52,6 @@ priv fn level(tier: Tier, favoured: bool) -> u64 {
     }
 }
 
-/// Matches `name` against `query`, or `.None` if it does not. Ignores case. `query` should be trimmed.
 pub fn match_name(mut m: fuzzy.Matcher, query: str, name: str) -> Option<Match> {
     if query.is_empty() { return .None }
     // Every tier needs the query's letters in order, so this also rejects most names cheaply.
@@ -90,7 +84,6 @@ priv fn tier_of(query: str, name: str) -> Tier {
     }
 }
 
-/// Where in `name` the match ends, if `name` continues with `query` from byte `from`.
 priv fn folded_prefix(query: str, name: str, from: u64) -> Option<u64> {
     loop (q: u64 = 0, n: u64 = from) {
         if q >= query.len() { return .Some(n) }
@@ -102,7 +95,6 @@ priv fn folded_prefix(query: str, name: str, from: u64) -> Option<u64> {
     }
 }
 
-/// Whether `c` starts a word: after a space or punctuation, or a capital after a small letter.
 priv fn starts_word(prev: std.text.Char, c: std.text.Char) -> bool {
     if is_separator(c) { return false }
     is_separator(prev) || (is_small(prev) && !is_small(c) && std.text.fold_char(c) != c)
@@ -138,7 +130,6 @@ pub fn file_tier(query: [u8], name: [u8]) -> Tier {
     .Fuzzy
 }
 
-/// Where in `name` the match ends, if `name` continues with `query` from byte `from`.
 pub fn file_prefix(query: [u8], name: [u8], from: u64) -> Option<u64> {
     let n = from
     for q in query {
@@ -152,7 +143,6 @@ pub fn file_prefix(query: [u8], name: [u8], from: u64) -> Option<u64> {
     .Some(n)
 }
 
-/// Nothing, or something like `.pdf`.
 priv fn is_extension(rest: [u8]) -> bool {
     if rest.len() == 0 { return true }
     if rest[0] != '.' || rest.len() > 11 { return false }

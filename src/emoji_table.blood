@@ -4,8 +4,6 @@
 /// Copyright © 1991-2026 Unicode, Inc. Names and keywords are used under the Unicode License v3; see `emoji/README.md`.
 namespace bloodcast.emoji
 
-/// One line each: `e` for emoji or `s` for symbol, the character, its name, and more words to find it by, with tabs
-/// in between.
 const TABLE: str = """
 e	😊	Smiling face with smiling eyes	blush eye glad satisfied smile
 e	😂	Face with tears of joy	crying feels funny haha happy hehe hilarious laugh lmao lol rofl roflmao tear

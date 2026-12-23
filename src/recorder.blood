@@ -1,6 +1,3 @@
-/// The two threads behind the clipboard history. One watches the clipboard while the history is on; the other keeps the
-/// saved items and the settings. They are apart because reading the clipboard can wait for the user, and deleting must
-/// not wait for that. What is kept is decided by the main loop, which holds the only copy of the history in memory.
 namespace bloodcast.recorder
 
 pub enum Order {
@@ -10,7 +7,6 @@ pub enum Order {
     Stop
 }
 
-/// What the main loop tells the threads without waiting for them.
 pub struct Signs {
     /// The clipboard's counter after Bloodcast's own last copy, or `COPYING` during one.
     pub own: std.sync.Atomic<i64>
@@ -29,10 +25,8 @@ const CHECK_EVERY_NS: u64 = 500000000
 /// opening by up to a second; see "Drawing while hidden" in docs/PLATFORM.md.
 const SETTLE_NS: u64 = 100000000
 
-/// How often to look for items that have become too old.
 const SWEEP_EVERY_NS: u64 = 3600000000000
 
-/// `bloodcast.mac.Clipboard`, in a form that tests can stand in for.
 pub shareable service Contents {
     fn count() -> i64
     fn access() -> i32
@@ -47,7 +41,6 @@ pub layer General: Contents needs { bloodcast.mac.Clipboard } {
     fn read(mut out: [u8]) -> i64 { bloodcast.mac.Clipboard.read(mut out) }
 }
 
-/// What the watcher remembers between two checks.
 pub struct Watching {
     pub epoch: u64
     /// The counter up to which everything has been dealt with.
@@ -96,7 +89,6 @@ pub fn Watching.start(epoch: u64) -> Watching needs { Contents } {
     Watching { epoch, seen }
 }
 
-/// One check. Reads only if something was copied, not by Bloodcast itself, and macOS lets it.
 pub fn Watching.check(mut w: Watching, mut text: std.bytes.Bytes, signs: Signs) -> Vec<bloodcast.worker.Outcome> needs { std.sys.Clock, Contents } {
     let out: Vec<bloodcast.worker.Outcome> = []
     w.look_up_access(mut out)
@@ -137,7 +129,6 @@ priv fn Watching.look_up_access(mut w: Watching, mut out: Vec<bloodcast.worker.O
     out.push(.Access { access: now })
 }
 
-/// The time in milliseconds since 1970, as the clipboard history counts it.
 pub fn now_ms() -> u64 needs { std.sys.Clock } { std.num.max(std.sys.Clock.wall().ns, 0).to_u64() / 1000000 }
 
 priv fn settle(signs: Signs) needs { std.sys.Clock } {
@@ -146,7 +137,6 @@ priv fn settle(signs: Signs) needs { std.sys.Clock } {
     if now < until { std.sys.Clock.sleep(std.time.nanos(until - now)) }
 }
 
-/// Tells the main loop how many items are saved, then does its chores, in order, until `chores` is closed.
 pub fn keep(
     chores: std.sync.Channel<bloodcast.clipboard.Chore>,
     results: std.sync.Channel<bloodcast.worker.Outcome>,
