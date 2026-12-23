@@ -47,8 +47,8 @@ This puts the app at `build/Bloodcast.app`, and changes nothing outside the proj
 plain program to try "Open at login", which also needs it to be in an Applications folder. With a full Xcode 26 or later,
 the icon also gets its dark, clear and tinted versions.
 
-The app is signed ad hoc, so macOS may ask for its permissions again after each rebuild. A certificate of your own should
-prevent that: see [Signing](docs/PLATFORM.md#signing).
+The app is signed ad hoc, which needs no Apple account, but macOS may ask for its permissions again after each rebuild. To
+sign with a Developer ID instead, see [Signing](docs/PLATFORM.md#signing).
 
 ## Check your change
 
