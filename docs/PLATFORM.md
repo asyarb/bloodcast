@@ -134,7 +134,7 @@ was measured in turn with this one, in the same way, twice each.
 | 2 letters | median 2.2 ms, worst 3.4 ms | median 2.1 ms, worst 2.8 ms |
 | 3 or more | median 1.9 ms, worst 3.6 ms | median 2.1 ms, worst 3.6 ms |
 | `:` alone | | median 1.6 ms, 6 to 8 ms the first time |
-| `:` and more | | median 1.9 ms, worst 9.5 ms |
+| `:` and more | | median 1.9 ms, worst 7.4 to 13 ms in four runs |
 | First opening after launch | 41 to 47 ms, 5 launches | 42 to 57 ms, about 20 launches: **over the target in about one of four** |
 | Later openings | median 12 to 15 ms, worst 25 ms | median 14 ms, worst 25 ms |
 | CPU while hidden | | 0.010 to 0.014% over 9 and 14 s, about 7 wake-ups a second |
