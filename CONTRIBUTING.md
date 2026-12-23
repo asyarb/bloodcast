@@ -87,12 +87,13 @@ The code is in `src/`. Blood ignores `.blood` files outside it, without a warnin
 | `worker.blood`, `recorder.blood` | Background work, and watching the clipboard |
 | `search.blood`, `rank.blood`, `history.blood` | Combining results, ordering them, and learning from picks |
 | `apps.blood`, `files.blood`, `index.blood`, `find.blood`, `emoji.blood`, `web.blood`, `clipboard.blood` | What can be found |
+| `actions.blood` | Opening, showing in Finder, and searching the web |
 | `shim_mac.m`, `mac.blood` | The Objective-C code and its Blood declarations |
 | `*_tests.blood`, `*_bench.blood` | Tests and benchmarks, next to the code they cover |
 
-- [docs/PLAN.md](docs/PLAN.md): scope, design decisions, ranking rules, speed targets and the
-  [full list of files](docs/PLAN.md#code-layout).
-- [docs/PLATFORM.md](docs/PLATFORM.md): how macOS and Blood behave in practice, with measurements and traps. Read it
+- [docs/PLAN.md](docs/PLAN.md): scope, the reasons for some decisions, and speed targets.
+- [docs/PLATFORM.md](docs/PLATFORM.md): how macOS and Blood behave in practice, with traps, measurements and how to make a
+  test build. Read it
   before changing windows, shortcuts, the clipboard or the shim.
 - [assets/README.md](assets/README.md): the icon and how to rebuild it.
 - [emoji/README.md](emoji/README.md): where the emoji table comes from. `src/emoji_table.blood` is generated, so do not edit
@@ -105,7 +106,8 @@ The code is in `src/`. Blood ignores `.blood` files outside it, without a warnin
 2. Work on a branch, and keep each pull request to one subject.
 3. Add tests for new behaviour. Keep searching, ranking and clipboard rules free of disk and network access, so that they
    can be tested without a window.
-4. Update `docs/PLAN.md` if behaviour changes, and `docs/PLATFORM.md` if you learn something about macOS or Blood.
+4. Say what your change does with code and tests, not in `docs/`. Update `docs/PLAN.md` only if the scope or a decision changes, and
+   `docs/PLATFORM.md` only for what you learn about macOS or Blood and no test can show.
 5. Open a pull request against `main`. Say what changed, how you checked it, and what you could not check.
 
 Bloodcast stays fast by searching in memory and never waiting for the disk while you type. Compare a change that could
