@@ -12,20 +12,39 @@ pub enum Tier {
     Exact
 }
 
-/// What a candidate is ranked on. Compares field by field, strongest first.
-@derive(Copy, Eq, Ord, Show)
-pub struct Score {
+/// How well a query matches a name.
+@derive(Copy, Eq, Show)
+pub struct Match {
     pub tier: Tier
     /// The fuzzy matcher's score, which separates names within a tier.
     pub closeness: i64
 }
 
-/// Scores `name` against `query`, or `.None` if it does not match. Ignores case. `query` should be trimmed.
-pub fn score(mut m: fuzzy.Matcher, query: str, name: str) -> Option<Score> {
+/// What a candidate is ranked on. Compares field by field, strongest first.
+@derive(Copy, Eq, Ord, Show)
+pub struct Score {
+    /// How strongly the query was used for this item before, so a taught item beats every match.
+    pub taught: u64
+    pub tier: Tier
+    /// The same for longer queries that start with this one. It only separates names within a tier:
+    /// otherwise, picking a longer name would stop the exact name from finding its own item.
+    pub led: u64
+    pub habit: u64
+    pub closeness: i64
+}
+
+/// Adds what history knows to a match. There is no score without a match, so history alone cannot bring up
+/// an item.
+pub fn score(found: Match, known: bloodcast.history.Standing) -> Score {
+    Score { taught: known.picks, tier: found.tier, led: known.leads, habit: known.habit, closeness: found.closeness }
+}
+
+/// Matches `name` against `query`, or `.None` if it does not. Ignores case. `query` should be trimmed.
+pub fn match_name(mut m: fuzzy.Matcher, query: str, name: str) -> Option<Match> {
     if query.is_empty() { return .None }
     // Every tier needs the query's letters in order, so this also rejects most names cheaply.
     let .Some(closeness) = m.score_only(query, name) else { return .None }
-    .Some(Score { tier: tier_of(query, name), closeness })
+    .Some(Match { tier: tier_of(query, name), closeness })
 }
 
 priv fn tier_of(query: str, name: str) -> Tier {

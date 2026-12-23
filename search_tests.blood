@@ -3,7 +3,7 @@ namespace bloodcast.search.tests
 priv fn find(query: str, names: [str]) -> Vec<str> {
     let apps = [bloodcast.model.Item { kind: .App, name: names[i].clone(), path: "/$i/${names[i]}.app", detail: "" } for i in 0..names.len()]
     let m = fuzzy.Matcher.new(.Insensitive)
-    [r.path.clone() for r in bloodcast.search.run(mut m, query, apps)]
+    [r.path.clone() for r in bloodcast.search.run(mut m, query, apps, bloodcast.history.History {}, 0)]
 }
 
 test "results run from exact, through prefix and word start, to fuzzy" {
@@ -31,4 +31,132 @@ test "a query that matches nothing finds nothing" {
 test "the list is capped" {
     let names = ["App $i" for i in 0..150]
     assert find("app", names).len() == 100
+}
+
+const DAY: u64 = 86400
+
+priv fn app(name: str) -> bloodcast.model.Item { bloodcast.model.tests.app(name) }
+
+/// Records `times` picks of an app at the time `at`.
+priv fn pick(mut h: bloodcast.history.History, query: str, name: str, times: u64, at: u64) {
+    for _ in 0..times { h.record(bloodcast.history.Pick { query: query.clone(), id: app(name).path, at }) }
+}
+
+/// The names found for `query` among `names`, which are in list order.
+priv fn ranked(h: bloodcast.history.History, query: str, names: [str], now: u64) -> Vec<str> {
+    let m = fuzzy.Matcher.new(.Insensitive)
+    let apps = [app(n) for n in names]
+    [r.name.clone() for r in bloodcast.search.run(mut m, query, apps, h, now)]
+}
+
+const FF: [str; 3] = ["FF Works", "Final Fantasy", "Firefox"]
+
+test "one pick teaches a new term, even over an exact prefix" {
+    let h = bloodcast.history.History {}
+    assert ranked(h, "ff", FF, 0) == ["FF Works", "Final Fantasy", "Firefox"]
+    pick(mut h, "ff", "Firefox", 1, 0)
+    assert ranked(h, "ff", FF, 0)[0] == "Firefox"
+}
+
+test "a taught term does not depend on case or surrounding spaces" {
+    let h = bloodcast.history.History {}
+    pick(mut h, "  FF ", "Firefox", 1, 0)
+    assert ranked(h, "ff", FF, 0)[0] == "Firefox"
+    assert ranked(h, " Ff", FF, 0)[0] == "Firefox"
+}
+
+test "a taught term does not fade while nothing else is picked with it" {
+    let h = bloodcast.history.History {}
+    pick(mut h, "ff", "Firefox", 1, 0)
+    assert ranked(h, "ff", FF, 2000 * DAY)[0] == "Firefox"
+}
+
+test "one stray pick does not displace a term used many times, but repeated picks do" {
+    let h = bloodcast.history.History {}
+    pick(mut h, "ff", "Firefox", 50, 0)
+    pick(mut h, "ff", "FF Works", 1, DAY)
+    assert ranked(h, "ff", FF, DAY) == ["Firefox", "FF Works", "Final Fantasy"]
+    pick(mut h, "ff", "FF Works", 3, DAY)
+    assert ranked(h, "ff", FF, DAY)[0] == "FF Works"
+}
+
+test "a term used only twice survives one stray pick too" {
+    let h = bloodcast.history.History {}
+    pick(mut h, "ff", "Firefox", 2, 0)
+    pick(mut h, "ff", "FF Works", 1, 0)
+    assert ranked(h, "ff", FF, 0)[0] == "Firefox"
+}
+
+test "a pick lifts the shorter queries leading up to it, among equally good matches" {
+    let h = bloodcast.history.History {}
+    let names = ["Calculator", "Calendar", "Vocal"]
+    assert ranked(h, "ca", names, 0)[0] == "Calculator"
+    // The same number of uses, so only what was typed can separate them.
+    pick(mut h, "", "Calculator", 1, 0)
+    pick(mut h, "cale", "Calendar", 1, 0)
+    assert ranked(h, "ca", names, 0)[0] == "Calendar"
+}
+
+test "a shorter query keeps its exact match, and its own picks count for more" {
+    let h = bloodcast.history.History {}
+    let names = ["Firefox", "Firefox Developer Edition"]
+    pick(mut h, "firefox dev", "Firefox Developer Edition", 20, 0)
+    assert ranked(h, "firefox", names, 0)[0] == "Firefox"
+    pick(mut h, "fire", "Firefox", 1, 0)
+    assert ranked(h, "fire", names, 0)[0] == "Firefox"
+}
+
+test "habit decides between equally good matches, and never beats a better one" {
+    let h = bloodcast.history.History {}
+    pick(mut h, "", "Slack", 5, 0)
+    pick(mut h, "", "Atlas", 50, 0)
+    assert ranked(h, "s", ["Safari", "Atlas", "Slack"], 0) == ["Slack", "Safari", "Atlas"]
+}
+
+test "neither habit nor a taught term brings up an item that does not match" {
+    let h = bloodcast.history.History {}
+    pick(mut h, "", "Firefox", 100, 0)
+    pick(mut h, "zz", "Firefox", 100, 0)
+    assert ranked(h, "zz", FF, 0).is_empty()
+}
+
+test "items that are gone are never shown, and are remembered if they come back" {
+    let h = bloodcast.history.History {}
+    pick(mut h, "ff", "Firefox", 9, 0)
+    assert ranked(h, "ff", ["FF Works"], 0) == ["FF Works"]
+    assert ranked(h, "", ["FF Works"], 0).is_empty()
+    assert ranked(h, "ff", FF, 0)[0] == "Firefox"
+}
+
+test "with nothing typed, the most used come first, and only used ones" {
+    let h = bloodcast.history.History {}
+    pick(mut h, "a", "Atlas", 1, 0)
+    pick(mut h, "n", "Notes", 3, 0)
+    assert ranked(h, "", ["Atlas", "Notes", "Zed"], 0) == ["Notes", "Atlas"]
+    assert ranked(h, "  ", ["Atlas", "Notes", "Zed"], 0) == ["Notes", "Atlas"]
+}
+
+test "recent use outranks heavier use long ago" {
+    let h = bloodcast.history.History {}
+    pick(mut h, "", "Atlas", 10, 0)
+    pick(mut h, "", "Notes", 2, 60 * DAY)
+    assert ranked(h, "", ["Atlas", "Notes"], 1 * DAY)[0] == "Atlas"
+    assert ranked(h, "", ["Atlas", "Notes"], 60 * DAY)[0] == "Notes"
+}
+
+test "equal scores keep the order of the list, whichever was picked first" {
+    let names = ["Atlas", "Aurora", "Axiom"]
+    let h = bloodcast.history.History {}
+    for n in ["Axiom", "Atlas", "Aurora"] { pick(mut h, "", n, 1, 0) }
+    assert ranked(h, "", names, 0) == names
+    let g = bloodcast.history.History {}
+    for n in ["Aurora", "Axiom", "Atlas"] { pick(mut g, "", n, 1, 0) }
+    assert ranked(g, "", names, 0) == names
+}
+
+test "the most-used list is capped" {
+    let names: Vec<str> = ["App ${100 + i}" for i in 0..30]
+    let h = bloodcast.history.History {}
+    for n in names { pick(mut h, "", n, 1, 0) }
+    assert ranked(h, "", names, 0).len() == bloodcast.search.MAX_USED
 }

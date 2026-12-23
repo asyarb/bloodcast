@@ -10,7 +10,7 @@ pub struct Item {
     pub kind: ItemKind
     /// Shown, and matched against the query.
     pub name: str
-    /// The absolute path that is opened. Unique, so it also identifies the item.
+    /// The absolute path that is opened. Unique, so it also identifies the item, in history too.
     pub path: str
     /// Quiet text beside the name, to tell two items with the same name apart.
     pub detail: str
@@ -19,8 +19,8 @@ pub struct Item {
 @derive(Copy, Eq, Show)
 pub enum Action { Open, Reveal }
 
-/// Something for the worker to do.
-pub struct Request { pub action: Action, pub item: Item }
+/// Something for the worker to do. `query` is what had been typed, for history to learn from.
+pub struct Request { pub action: Action, pub item: Item, pub query: str }
 
 pub enum Msg {
     /// The global shortcut.
@@ -42,6 +42,8 @@ pub enum Msg {
     Scroll { dy: f32 }
     /// Input that would have moved the keyboard out of the text field, and must do nothing else.
     KeepTyping
+    /// macOS or the terminal asked the app to stop.
+    Quit
     /// The worker has put at least one result in its outbox.
     WorkerReady
 }
@@ -63,6 +65,12 @@ pub struct State {
     pub apps: Vec<Item> = []
     /// False until the first scan arrives, so an empty list is not mistaken for "no matches".
     pub loaded: bool = false
+    pub history: bloodcast.history.History = bloodcast.history.History {}
+    /// False until the saved history arrives, so its absence is not mistaken for a first run.
+    pub remembers: bool = false
+    /// The time that habits are judged at, in seconds since 1970. Set by the main loop at each opening.
+    pub now: u64 = 0
+    /// What the list shows: matches, or the most-used items while nothing is typed.
     pub results: Vec<Item> = []
     pub selected: u64 = 0
     /// How far the list is scrolled, in points.
@@ -110,6 +118,7 @@ pub fn State.update(mut s: State, move msg: Msg) {
         }
         .Scroll { dy } => s.scroll_to(s.scroll + dy)
         .KeepTyping => {}
+        .Quit => {}
         .WorkerReady => s.collect = true
     }
 }
@@ -127,10 +136,26 @@ pub fn State.report(mut s: State, message: str) {
     if s.phase is .Hidden { s.open(message) } else { s.notice = message.clone() }
 }
 
-/// Replaces the app list. An open panel keeps its place if the selected app still matches.
+/// Replaces the app list.
 pub fn State.set_apps(mut s: State, move apps: Vec<Item>) {
     s.apps = apps
     s.loaded = true
+    s.refresh()
+}
+
+/// Takes the history that was saved by earlier runs.
+pub fn State.set_history(mut s: State, move history: bloodcast.history.History) {
+    s.history = history
+    s.remembers = true
+    s.refresh()
+}
+
+/// Learns from a pick that worked. An open list keeps its order until the next edit or opening, so nothing
+/// moves under the user's hand.
+pub fn State.learn(mut s: State, pick: bloodcast.history.Pick) { s.history.record(pick) }
+
+/// Searches again after the data changed. An open panel keeps its place if the selected item is still shown.
+fn State.refresh(mut s: State) {
     let kept = if s.selected < s.results.len() { s.results[s.selected].path.clone() } else { "" }
     let scroll = s.scroll
     s.search()
@@ -150,7 +175,7 @@ fn State.set_query(mut s: State, text: str) {
 }
 
 fn State.search(mut s: State) {
-    s.results = bloodcast.search.run(mut s.matcher, s.query, s.apps)
+    s.results = bloodcast.search.run(mut s.matcher, s.query, s.apps, s.history, s.now)
     s.selected = 0
     s.scroll = 0.0
 }
@@ -173,15 +198,18 @@ fn State.scroll_to(mut s: State, y: f32) {
 /// Queues `action` on the selected result and hides the panel. Does nothing without one.
 fn State.act(mut s: State, action: Action) {
     if s.selected >= s.results.len() { return }
-    s.requests.push(Request { action, item: s.results[s.selected].clone() })
+    s.requests.push(Request { action, item: s.results[s.selected].clone(), query: s.query.clone() })
     s.phase = .Hidden
 }
 
 pub fn State.list_height(s: State) -> f32 { std.num.min(s.results.len(), MAX_ROWS).to_f32() * ROW_H }
 
-/// What to say instead of results, or `""` when there are some or nothing has been typed.
+/// What to say instead of results, or `""` when there are some or they are about to appear.
 pub fn State.placeholder(s: State) -> str {
-    if s.query.trim().is_empty() || !s.results.is_empty() { return "" }
+    if !s.results.is_empty() { return "" }
+    if s.query.trim().is_empty() {
+        return if s.loaded && s.remembers { "Apps you use will appear here" } else { "" }
+    }
     if s.loaded { "No matching apps" } else { "Finding your apps…" }
 }
 
@@ -197,9 +225,10 @@ pub fn State.height(s: State) -> f32 {
 /// The panel's bottom left corner, which is how AppKit places a window.
 pub fn State.origin(s: State) -> ui.app.Point { ui.app.Point.new(s.left, s.top - s.height()) }
 
-/// Finishes opening, on the display whose usable area is `x, y, w, h` (AppKit points, y up).
+/// Finishes opening with a list that is right for `now`, on the display whose usable area is `x, y, w, h` (AppKit points, y up).
 pub fn State.place(mut s: State, x: f32, y: f32, w: f32, h: f32) {
     s.left = x + (w - PANEL_W) / 2.0
     s.top = y + h * (1.0 - TOP_FRACTION)
+    s.search()
     s.phase = .Open
 }

@@ -7,6 +7,9 @@ enum Win { Panel }
 /// Virtual key code for Space.
 const KEY_SPACE: u32 = 49
 
+/// How long to wait for unfinished launches when quitting.
+const QUIT_LIMIT_S: i64 = 3
+
 /// How round the glass is.
 const CORNER: f32 = 18.0
 
@@ -25,36 +28,48 @@ fn draw(_w: Win, s: bloodcast.model.State, mut v: ui.View<bloodcast.model.Msg>) 
     bloodcast.view.draw(s, mut v)
 }
 
-/// `1` if the wake-up pipe or the shortcut is unavailable, `2` if the window is, `3` if the app could not be
+/// `1` if the wake-up pipe, signals or the shortcut are unavailable, `2` if the window is, `3` if the app could not be
 /// kept out of the Dock.
 pub fn main() -> u8 {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.tasks.PoolTasks, ui.WindowHost, bloodcast.mac.Shim, bloodcast.mac.Names } {
         if bloodcast.mac.Shim.start_as_accessory() != 1 { return 3 }
         let ends = std.sys.PipePair { read: -1, write: -1 }
         let _ = std.sys.ProcSys.pipe(mut ends) catch { std.os.Errno { .. } => return 1 }
+        let signals = std.sys.Signals.open([.Int, .Term, .Hup]) catch { std.sys.IoError { .. } => return 1 }
         let wake_in = std.os.from_raw(ends.read)
         let wake_out = std.os.from_raw(ends.write)
         let home = std.sys.Env.var("HOME") ?? "/"
+        let dir = bloodcast.history.data_dir(std.sys.Env.var("BLOODCAST_DATA"), home)
+        let store = std.sync.Mutex.new(bloodcast.worker.Store { dir })
         let jobs = std.sync.Channel.new<bloodcast.worker.Job>(0)
         let results = std.sync.Channel.new<bloodcast.worker.Outcome>(0)
         let code: u8 = 0
         scope {
             let watcher = fork { bloodcast.worker.watch_apps(results, wake_out, home) }
             // Two, so that one slow launch does not hold up the next.
-            let first = fork { bloodcast.worker.run(jobs, results, wake_out, home) }
-            let second = fork { bloodcast.worker.run(jobs, results, wake_out, home) }
-            code = run_ui(jobs, results, wake_in)
-            // The watcher sleeps until a folder changes, so waiting for it could take forever.
-            std.sys.Process.exit(code)
+            let first = fork { bloodcast.worker.run(jobs, results, wake_out, home, store) }
+            let second = fork { bloodcast.worker.run(jobs, results, wake_out, home, store) }
+            code = run_ui(jobs, results, wake_in, signals)
+            // The workers finish what was already asked of them, so a pick made just before quitting is saved,
+            // but a launch that hangs does not keep the app alive.
             std.sync.Channel.close(jobs)
-            std.tasks.Task.join_ok(move watcher)
+            let limit = fork {
+                std.sys.Clock.sleep(std.time.seconds(QUIT_LIMIT_S))
+                std.sys.Process.exit(code)
+            }
             std.tasks.Task.join_ok(move first)
             std.tasks.Task.join_ok(move second)
+            // The watcher sleeps until a folder changes, so waiting for it could take forever.
+            std.sys.Process.exit(code)
+            std.tasks.Task.join_ok(move limit)
+            std.tasks.Task.join_ok(move watcher)
         }
         std.sync.Channel.release(move jobs)
         std.sync.Channel.release(move results)
+        let _ = std.sync.Mutex.into_inner(move store)
         std.os.close_quiet(move wake_in)
         std.os.close_quiet(move wake_out)
+        std.sys.Signals.close(move signals) catch { std.sys.IoError { .. } => return 1 }
         code
     }
 }
@@ -63,16 +78,18 @@ fn run_ui(
     jobs: std.sync.Channel<bloodcast.worker.Job>,
     results: std.sync.Channel<bloodcast.worker.Outcome>,
     wake: std.os.Fd,
-) -> u8 needs { ui.WindowHost, bloodcast.mac.Shim, std.os.Libc } {
+    signals: std.sys.SignalWatcher,
+) -> u8 needs { ui.WindowHost, bloodcast.mac.Shim, std.os.Libc, std.sys.Clock, std.sys.Signals } {
     let r = ui.app.Runner.open<Win, bloodcast.model.Msg>()
     defer r.close()
-    r.set_quit_policy(.Explicit)
+    let _ = jobs.send(.LoadHistory)
     let s = bloodcast.model.State { dark: bloodcast.mac.Shim.is_dark() == 1 }
     let started = false
     while r.next(mut s, { s, mut sh =>
         sh.window_with(.Panel, "Bloodcast", panel_spec(s))
         sh.on_change { info => .Focus { focused: info.focused } }
         sh.fd(wake.borrow().raw_fd(), .WorkerReady)
+        if std.sys.Signals.poll_fd(signals) is .Some(fd) { sh.fd(fd.raw_fd(), .Quit) }
     }, draw, bloodcast.view.update) {
         if !started {
             if !r.is_open(.Panel) { return 2 }
@@ -87,21 +104,28 @@ fn run_ui(
             collect(results, mut s)
             r.invalidate(.Panel)
         }
-        for request in std.mem.replace(mut s.requests, []) {
-            let _ = jobs.send(.Perform { action: request.action, item: request.item.clone() })
-        }
+        hand_over(jobs, mut s)
         if s.phase is .Opening {
             let dark = bloodcast.mac.Shim.is_dark() == 1
             if dark != s.dark {
                 s.dark = dark
                 set_glass(mut r, dark)
             }
+            s.now = bloodcast.worker.now()
             place(mut r, mut s)
             // The watcher cannot see a folder being created, only changes inside one it already had.
             let _ = jobs.send(.ScanApps)
         }
     }
+    hand_over(jobs, mut s)
     0
+}
+
+/// Gives the workers what the user asked for.
+fn hand_over(jobs: std.sync.Channel<bloodcast.worker.Job>, mut s: bloodcast.model.State) {
+    for request in std.mem.replace(mut s.requests, []) {
+        let _ = jobs.send(.Perform { action: request.action, item: request.item.clone(), query: request.query.clone() })
+    }
 }
 
 /// Puts the system's glass behind the panel. The tint keeps text readable over any wallpaper.
@@ -148,6 +172,8 @@ fn collect(results: std.sync.Channel<bloodcast.worker.Outcome>, mut s: bloodcast
         let outcome = results.try_recv()
         match move outcome {
             .Ok(.Apps { items }) => if s.apps != items || !s.loaded { s.set_apps(move items) }
+            .Ok(.History { history }) => s.set_history(move history)
+            .Ok(.Picked { pick }) => s.learn(pick)
             .Ok(.Failed { message }) => s.report(message)
             .Err(_) => return
         }

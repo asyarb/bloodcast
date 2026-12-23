@@ -2,7 +2,7 @@ namespace bloodcast.rank.tests
 
 priv fn tier(query: str, name: str) -> Option<bloodcast.rank.Tier> {
     let m = fuzzy.Matcher.new(.Insensitive)
-    if bloodcast.rank.score(mut m, query, name) is .Some(s) { .Some(s.tier) } else { .None }
+    if bloodcast.rank.match_name(mut m, query, name) is .Some(s) { .Some(s.tier) } else { .None }
 }
 
 test "each kind of match lands in its tier" {
@@ -40,8 +40,20 @@ test "letters that are missing or out of order do not match" {
     assert tier("a", "") is .None
 }
 
-test "the tier outweighs closeness" {
-    let weak = bloodcast.rank.Score { tier: .Fuzzy, closeness: 1000 }
-    let strong = bloodcast.rank.Score { tier: .WordStart, closeness: -1000 }
-    assert strong > weak
+test "taught picks outweigh the match, then come led picks, habit and closeness" {
+    let least = bloodcast.rank.Score { taught: 0, tier: .Fuzzy, led: 0, habit: 0, closeness: 0 }
+    let by_strength = [
+        bloodcast.rank.Score { taught: 1, ..least }
+        bloodcast.rank.Score { tier: .Exact, ..least }
+        bloodcast.rank.Score { led: 1, ..least }
+        bloodcast.rank.Score { habit: 1, ..least }
+        bloodcast.rank.Score { closeness: 1, ..least }
+        least
+    ]
+    let weaker = bloodcast.rank.Score { taught: 0, tier: .Fuzzy, led: 9000, habit: 9000, closeness: 9000 }
+    assert by_strength[0] > bloodcast.rank.Score { tier: .Exact, ..weaker }
+    assert by_strength[1] > weaker
+    assert by_strength[2] > bloodcast.rank.Score { led: 0, ..weaker }
+    assert by_strength[3] > bloodcast.rank.Score { led: 0, habit: 0, ..weaker }
+    assert by_strength[4] > least
 }

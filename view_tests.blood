@@ -122,3 +122,19 @@ test "the wheel scrolls the list, and a click then opens the row that is shown" 
     p.click(200.0, row_y(0))
     assert p.s.requests[0].item.name == "App 103"
 }
+
+test "Enter opens the most-used app when nothing is typed, and Esc then hides at once" {
+    let p = opened(["Alpha", "Anvil"])
+    p.s.learn(bloodcast.history.Pick { query: "", id: "/Applications/Anvil.app", at: 0 })
+    p.key(.Hotkey { id: bloodcast.view.TOGGLE_HOTKEY })
+    p.key(.Hotkey { id: bloodcast.view.TOGGLE_HOTKEY })
+    p.s.place(0.0, 0.0, 1000.0, 800.0)
+    p.draw()
+    p.key(.Enter)
+    assert p.s.requests[0].item.name == "Anvil"
+    p.key(.Hotkey { id: bloodcast.view.TOGGLE_HOTKEY })
+    p.s.place(0.0, 0.0, 1000.0, 800.0)
+    p.draw()
+    p.key(.Escape)
+    assert p.s.phase is .Hidden
+}

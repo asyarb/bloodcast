@@ -66,6 +66,27 @@ and logs the time.
 The opening time starts when macOS would hand the app the shortcut, so it leaves out the system's own part,
 which milestone 0 included. The few keystrokes of about 8 ms each brought new names on screen.
 
+### Milestone 2 measurements
+
+Measured like milestone 1, with 101 apps and a history at its limits: 1,000 items and 2,000 terms with 8 items
+each, a 2 MB file. Real histories will be far smaller.
+
+| Measure | Result |
+|---|---|
+| Keystroke to ranked results | median 0.3 ms, 95% under 0.5 ms, worst 8.3 ms, 60 keystrokes |
+| Shortcut event to visible panel | median 16 to 21 ms, worst 28 ms, over 5 runs of 15 to 25 opens, leaving out the first open of each |
+| The first open after launch | 45 to 57 ms in 5 runs: **sometimes over the 50 ms target** |
+| CPU while hidden | 0.01% over 30 s, about 7 wake-ups a second |
+| Memory while hidden | 27 MB when fresh without history, 44 MB with a full one, 56 MB after 15 searches, with a 74 MB peak |
+
+Opening is slower than the 8 ms recorded for milestone 1, but not because of history: an empty history gave
+18 to 20 ms, and the milestone 1 test build, run again in turn with this one, gave 18 to 19 ms and 47 to 54 ms for
+the first open. The cause was not found. Compare builds in one sitting, not with older numbers.
+
+Seen in the running test build: picking the third result for `ff` put it first at the next opening, and still
+after a restart; picks made 5 ms before SIGTERM and before a normal macOS quit were saved; an app that could not be
+opened taught nothing; a damaged file was set aside.
+
 ## What the shim does
 
 - **Keeps the app out of the Dock.** `ui` switches every program to the regular policy as it opens the
@@ -95,6 +116,18 @@ which milestone 0 included. The few keystrokes of about 8 ms each brought new na
   the Screen Recording permission, but not what is behind it.
 - `Runner` callbacks cannot reach the `ui.Window`, so the display is chosen between turns: the state goes
   Hidden, Opening, Open.
+- **Trying things out:** `BLOODCAST_DATA=/some/folder ./bloodcast` keeps that copy's data apart from your own.
+  Two copies sharing a folder overwrite each other's picks.
+- **History ids:** history knows items only by `Item.path`. Give every later kind a unique, stable value there
+  (for emoji, the character; for web search, a fixed name) and it will learn them without changes.
+- **History and 180,000 files:** `search.run` looks each match up in the history, and the most-used list looks up
+  every item. That is free for 101 apps; measure it at milestone 3. The history holds at most 1,000 items, so
+  looking those up in the index instead is the way out.
+- **Saving:** `history.save` and `history.load` show the pattern for other data files: `AtomicFile` with mode
+  `0600`, a version, and setting a damaged file aside. `Fs.write_atomic` would leave files readable by others.
+- **Quitting:** SIGINT, SIGTERM, SIGHUP and a macOS quit all end the main loop, then the workers finish queued
+  jobs. `Signals.poll_fd` can be watched with `Shell.fd`. Only a forced kill within the tenth of a second or so
+  that a launch takes loses a pick. Ctrl+C also reaches a launch in progress, which may then count as failed.
 - With more than one window, `Runner` wakes every 16 ms (read in its source, not measured). Check idle CPU
   again when the settings window arrives.
 - `blood lint` also prints advice about Blood's own packages. Only lines naming this project's files
@@ -107,6 +140,9 @@ Run `blood build`, then type `./bloodcast` in a terminal. Press Ctrl+C there to 
 
 1. **Real typing (milestone 1).** Press Option+Space, type `calc`, and press Enter: Calculator opens and the
    panel goes away. Try the arrow keys, Cmd+Enter, and Esc twice.
+   Then teach it something (milestone 2): type `te`, move down to an app that is not first, and press Enter. Open
+   the panel again: the app is listed before you type, and `te` now puts it first. Press Ctrl+C, start
+   `./bloodcast` again, and check that both still hold.
 2. **Trackpad.** Type `s` and scroll the list. Only a headless test has done this so far.
 3. **Glass.** Open the panel over a bright window and over a dark one, in light and in dark appearance. The text
    should be easy to read each time.
