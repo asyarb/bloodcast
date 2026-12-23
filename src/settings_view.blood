@@ -1,7 +1,7 @@
 namespace bloodcast.settings_view
 
 pub const W: f32 = 600.0
-pub const H: f32 = 720.0
+pub const H: f32 = 750.0
 
 const COVERED_BY_TITLE_BAR_H: f32 = 36.0
 const MARGIN: f32 = 20.0
@@ -276,6 +276,9 @@ fn general(mut v: ui.View<bloodcast.model.Msg>, s: bloodcast.model.State, p: Pal
             }
         }
         if !s.setup.login_problem.is_empty() { note(mut v, "login problem", "macOS did not do this: ${s.setup.login_problem}", p.warning) }
+        divider(mut v, "icon line", p)
+        let way_back = if s.settings.menu_bar_icon { "" } else { "To come back here, type \"settings\" in Bloodcast, or open the app again." }
+        row(mut v, "icon", "Show icon in the menu bar", way_back, p) { mut v => toggle(mut v, "toggle", "Show icon in the menu bar", s.settings.menu_bar_icon, p, .FlipMenuBarIcon) }
         divider(mut v, "line", p)
         let count = s.history.uses.len()
         row(mut v, "usage", "What you picked, and what you typed to find it", if count == 0 { "Nothing yet. This is what puts your results in order." } else { "This puts your results in order, and stays on this Mac." }, p) { mut v =>

@@ -138,6 +138,7 @@ fn run_ui(
     let held = Held {}
     let daily = Daily {}
     let offered: Option<bloodcast.updates.Version> = .None
+    let icon: Option<bool> = .None
     while r.next(mut s, { s, mut sh =>
         sh.window_with(.Panel, "Bloodcast", panel_spec(s))
         sh.on_change { info => .Focus { focused: info.focused } }
@@ -192,6 +193,10 @@ fn run_ui(
         held.claim(mut r, mut s)
         run_errands(jobs, wishes, homes, mut r, mut s)
         daily.keep_up(s.settings)
+        if icon != .Some(s.settings.menu_bar_icon) {
+            icon = .Some(s.settings.menu_bar_icon)
+            bloodcast.mac.Shim.show_menu_bar_icon(if s.settings.menu_bar_icon { 1 } else { 0 })
+        }
         if s.updates.newer() != offered {
             offered = s.updates.newer()
             bloodcast.mac.Shim.offer_update_in_menu(if offered is .Some(v) { "Update to ${v.text()}…" } else { "" })

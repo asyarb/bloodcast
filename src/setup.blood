@@ -73,6 +73,7 @@ pub enum Msg {
     Record { which: Which }
     UseCmdSpace
     FlipClipsShortcut
+    FlipMenuBarIcon
     PickEngine { index: u64 }
     Address { text: str }
     AddFolder
@@ -119,6 +120,10 @@ pub fn update(mut s: bloodcast.model.State, move msg: Msg) {
             s.setup.recording = if s.setup.recording == .Some(which) { .None } else { .Some(which) }
         }
         .UseCmdSpace => set_shortcut(mut s, .Panel, bloodcast.keys.cmd_space())
+        .FlipMenuBarIcon => {
+            s.settings.menu_bar_icon = !s.settings.menu_bar_icon
+            s.save_settings()
+        }
         .FlipClipsShortcut => {
             s.settings.clips_shortcut_on = !s.settings.clips_shortcut_on
             s.setup.key_problem = ""

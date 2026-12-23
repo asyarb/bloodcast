@@ -197,24 +197,34 @@ static NSImage *menu_bar_glyph(void) {
 
 // `ui.desktop` has no menu bar icons: https://github.com/anomalyco/blood/issues/169
 static NSStatusItem *menuBarItem;
+static NSMenu *menuBarMenu;
 
-static void add_menu_bar_item(void) {
+static void make_menu_bar_menu(void) {
     NSMenu *menu = [NSMenu new];
     [menu addItemWithTitle:@"Open Bloodcast" action:@selector(openPanel:) keyEquivalent:@""];
     [menu addItemWithTitle:@"Settings…" action:@selector(openSettings:) keyEquivalent:@","];
     [menu addItem:NSMenuItem.separatorItem];
     [menu addItemWithTitle:@"Quit Bloodcast" action:@selector(terminate:) keyEquivalent:@"q"];
     for (NSMenuItem *item in menu.itemArray) item.target = NSApp;
-    menuBarItem = [NSStatusBar.systemStatusBar statusItemWithLength:NSSquareStatusItemLength];
-    menuBarItem.button.image = menu_bar_glyph();
-    menuBarItem.menu = menu;
+    menuBarMenu = menu;
+}
+
+void bloodcast_show_menu_bar_icon(int32_t on) {
+    @autoreleasepool {
+        if (menuBarItem) [NSStatusBar.systemStatusBar removeStatusItem:menuBarItem];
+        menuBarItem = nil;
+        if (!on) return;
+        menuBarItem = [NSStatusBar.systemStatusBar statusItemWithLength:NSSquareStatusItemLength];
+        menuBarItem.button.image = menu_bar_glyph();
+        menuBarItem.menu = menuBarMenu;
+    }
 }
 
 enum { UPDATE_ITEM_TAG = 1 };
 
 void bloodcast_offer_update_in_menu(const uint8_t *title, uint64_t title_len) {
     @autoreleasepool {
-        NSMenu *menu = menuBarItem.menu;
+        NSMenu *menu = menuBarMenu;
         for (NSMenuItem *old; (old = [menu itemWithTag:UPDATE_ITEM_TAG]);) [menu removeItem:old];
         if (title_len == 0) return;
         NSMenuItem *update = [[NSMenuItem alloc] initWithTitle:text_from(title, title_len) action:@selector(openSettings:) keyEquivalent:@""];
@@ -248,7 +258,7 @@ void bloodcast_report_to_once_window_is_open(int32_t fd) {
         secondCopy = dispatch_source_create(DISPATCH_SOURCE_TYPE_SIGNAL, SHOW_YOURSELF, 0, dispatch_get_main_queue());
         dispatch_source_set_event_handler(secondCopy, ^{ report(REPORT_OPENED_AGAIN); });
         dispatch_resume(secondCopy);
-        add_menu_bar_item();
+        make_menu_bar_menu();
     }
 }
 
