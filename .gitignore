@@ -8,3 +8,4 @@
 *.obj
 /bloodcast
 /build/
+/.claude/skills/blood
