@@ -2,6 +2,7 @@
 #import <AppKit/AppKit.h>
 #import <Carbon/Carbon.h>
 #import <CoreServices/CoreServices.h>
+#include <stdatomic.h>
 #include <sys/attr.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
@@ -230,7 +231,7 @@ uint64_t bloodcast_watch_next(uint8_t *out, uint64_t out_len) {
 // The clipboard, for the one thread that watches it. That thread may wait for a long time in `bloodcast_clip_read`, while
 // macOS asks the user or while the other app prepares its copy. It must not share AppKit's NSPasteboard with the window's
 // thread, which uses it for copying: two threads in there at once crash. So contents are read through a PasteboardRef of
-// its own. NSPasteboard is asked only for the counter and the permission, which is safe.
+// its own. Here NSPasteboard is asked only for the counter, which is safe, and on the main thread for the permission.
 static PasteboardRef clipboard;
 
 // How many times the contents have changed. Says nothing about them, and needs no permission. Safe on any thread.
@@ -238,12 +239,22 @@ int64_t bloodcast_clip_count(void) {
     @autoreleasepool { return NSPasteboard.generalPasteboard.changeCount; }
 }
 
-// 0 if macOS will ask the user at the first read, 1 if it asks at every read, 2 if reading is allowed, 3 if it is denied.
+// 0 if macOS will ask the user at the first read, 1 if it asks at every read, 2 if reading is allowed, 3 if it is denied,
+// -1 if that is not known yet. While macOS asks for this permission, AppKit waits for another process in here, and ends the
+// program if that is not on the main thread. So the main thread looks, and this returns what it saw last, without waiting:
+// the main thread may itself be waiting for the caller, to quit.
 int32_t bloodcast_clip_access(void) {
-    @autoreleasepool {
-        if (@available(macOS 15.4, *)) return (int32_t)NSPasteboard.generalPasteboard.accessBehavior;
-        return 2;
+    static _Atomic int32_t seen = -1;
+    static atomic_bool looking;
+    if (!atomic_exchange(&looking, true)) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            int32_t now = 2;
+            if (@available(macOS 15.4, *)) now = (int32_t)NSPasteboard.generalPasteboard.accessBehavior;
+            atomic_store(&seen, now);
+            atomic_store(&looking, false);
+        });
     }
+    return atomic_load(&seen);
 }
 
 // Passes over what is on the clipboard now without looking at it.

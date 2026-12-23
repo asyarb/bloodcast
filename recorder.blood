@@ -52,7 +52,7 @@ pub struct Watching {
     pub epoch: u64
     /// The counter up to which everything has been dealt with.
     pub seen: i64
-    /// `.None` before the first check.
+    /// `.None` until macOS has told, which takes until the second check.
     pub access: Option<bloodcast.clipboard.Access> = .None
     /// macOS said that it had not asked yet, and then handed nothing over.
     pub refused: bool = false
@@ -104,8 +104,8 @@ pub fn Watching.check(mut w: Watching, mut text: std.bytes.Bytes, signs: Signs) 
     if count == w.seen { return out }
     let own = signs.own.load(.Acquire)
     if own == COPYING { return out }
-    let allowed = if w.access is .Some(a) { a.may_read() } else { false }
-    if own == count || !allowed {
+    let .Some(access) = w.access else { return out }
+    if own == count || !access.may_read() {
         w.seen = count
         Contents.skip()
         return out
@@ -118,13 +118,15 @@ pub fn Watching.check(mut w: Watching, mut text: std.bytes.Bytes, signs: Signs) 
         let copied = std.text.from_utf8_lossy(text.view_of()[..len.to_u64()])
         out.push(.Copied { epoch: w.epoch, text: copied, at: now_ms() })
     }
-    // The first read is what makes macOS ask, and the answer changes this.
+    // The first read is what makes macOS ask. A refusal is reported now; other changes follow at the next check.
     w.look_up_access(mut out)
     out
 }
 
 priv fn Watching.look_up_access(mut w: Watching, mut out: Vec<bloodcast.worker.Outcome>) needs { Contents } {
-    let now: bloodcast.clipboard.Access = match Contents.access() {
+    let told = Contents.access()
+    if told < 0 { return }
+    let now: bloodcast.clipboard.Access = match told {
         0 => if w.refused { .Denied } else { .Unasked }
         1 => .Asks
         3 => .Denied
