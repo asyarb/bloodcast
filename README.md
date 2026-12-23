@@ -91,5 +91,9 @@ Your settings and history are kept. macOS may ask for folder access again.
 
 ## Contribute
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) to build, test or change Bloodcast. Emoji names and keywords come from Unicode,
-used under the [Unicode License](emoji/UNICODE-LICENSE.txt).
+See [CONTRIBUTING.md](CONTRIBUTING.md) to build, test or change Bloodcast.
+
+## Licence
+
+[MIT](LICENSE). Emoji names and keywords come from Unicode, under the Unicode License:
+[emoji list](emoji/UNICODE-LICENSE.txt), [keywords](emoji/CLDR-LICENSE.txt).
