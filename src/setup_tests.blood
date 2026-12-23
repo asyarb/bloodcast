@@ -257,7 +257,11 @@ test "a check by hand works while the daily one is off, and runs once at a time"
     s.finish_update_check(.Some(std.bytes.of_str("{\"version\":\"0.2.0\",\"macos\":\"15.0\"}")), here, macos, 5000)
     assert s.settings.updates is .Off && s.settings.updates_checked == 5000 && saves(s) == 1
     assert s.phase is .Hidden
-    send(mut s, .OpenDownloadPage)
+    send(mut s, .InstallUpdate)
+    send(mut s, .InstallUpdate)
+    let version = bloodcast.updates.Version { major: 0, minor: 2 }
+    assert s.setup.errands == [.LookForUpdate, .InstallUpdate { version }]
+    send(mut s, .OpenReleasePage { version })
     assert s.requests[0].item.path == "https://github.com/asyarb/bloodcast/releases/tag/v0.2.0"
 }
 
@@ -351,6 +355,14 @@ test "every state of the updates can be drawn" {
             p.key(.Escape)
             assert !p.s.setup.open
         }
+    }
+    for install in [bloodcast.updates.Install.Working, .Failed { problem: .NotGenuine }, .Done { version }] {
+        let s = shown()
+        s.updates.news = .Newer { version }
+        s.updates.install = install
+        let p = window(move s)
+        p.key(.Escape)
+        assert !p.s.setup.open && !(p.s.updates.install is .Done { .. })
     }
 }
 

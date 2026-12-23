@@ -35,6 +35,19 @@ write_what_the_app_reads_to_find_this_release() {
     [ "$(plutil -extract version raw -o - "$2")" = "$version" ] || fail "$2 is not about version $version"
 }
 
+rule_that_every_installed_copy_applies_to_updates() {
+    sed -n 's/^static NSString \*const GENUINE = @"\(.*\)";$/\1/p' src/shim_mac.m | sed 's/\\"/"/g'
+}
+
+require_that_installed_copies_accept_it_as_an_update() {
+    local rule marks
+    rule=$(rule_that_every_installed_copy_applies_to_updates)
+    grep -q 'subject.OU.*notarized$' <<<"$rule" || fail "found no rule for updates in src/shim_mac.m"
+    codesign --verify --strict --deep --all-architectures -R="$rule" "$1" || fail "installed copies would refuse $1"
+    marks=$(xattr -r "$1")
+    ! grep -q 'com.apple.quarantine' <<<"$marks" || fail "$1 is marked as quarantined, so installed copies would refuse it"
+}
+
 step "Checking the checkout, the certificate and the login"
 require_clean "commit or remove these changes first"
 commit=$(git rev-parse HEAD)
@@ -83,6 +96,7 @@ ditto -c -k --keepParent "$app" "$work/$name"
 mkdir "$work/unpacked"
 ditto -x -k "$work/$name" "$work/unpacked"
 require_that_macos_opens_it_after_a_download_even_offline "$work/unpacked/Bloodcast.app"
+require_that_installed_copies_accept_it_as_an_update "$work/unpacked/Bloodcast.app"
 (cd "$work" && shasum -a 256 "$name" >"$name.sha256")
 write_what_the_app_reads_to_find_this_release "$work/unpacked/Bloodcast.app" "$work/update.json"
 mv "$work/$name" "$work/$name.sha256" "$work/update.json" build/

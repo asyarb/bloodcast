@@ -85,7 +85,7 @@ The code is in `src/`. Blood ignores `.blood` files outside it, without a warnin
 | `main.blood`, `model.blood`, `view.blood` | Startup and event loop, the app's state, and drawing |
 | `settings.blood`, `setup.blood`, `settings_view.blood`, `keys.blood` | Settings, their window, and shortcuts |
 | `worker.blood`, `recorder.blood` | Background work, and watching the clipboard |
-| `updates.blood` | Reading what the newest release is, and when to look |
+| `updates.blood` | What the newest release is, when to look, and what the settings say about installing it |
 | `search.blood`, `rank.blood`, `history.blood` | Combining results, ordering them, and learning from picks |
 | `apps.blood`, `files.blood`, `index.blood`, `find.blood`, `emoji.blood`, `web.blood`, `clipboard.blood` | What can be found |
 | `actions.blood` | Opening, showing in Finder, and searching the web |

@@ -76,8 +76,33 @@ fn top(mut v: ui.View<bloodcast.model.Msg>, s: bloodcast.model.State, p: Palette
     if !s.setup.trouble.is_empty() {
         group(mut v, "trouble", p) { mut v => trouble(mut v, s.setup.trouble, p) }
     }
+    if s.updates.card(VERSION) is .Some(c) { group(mut v, "update", p) { mut v => update_card(mut v, c, s, p) } }
     let .Some(b) = bloodcast.setup.banner(s) else { return }
     group(mut v, "banner", p) { mut v => banner(mut v, b, p) }
+}
+
+fn update_card(mut v: ui.View<bloodcast.model.Msg>, c: bloodcast.updates.Card, s: bloodcast.model.State, p: Palette) {
+    v.col("text", ui.Box { gap: 5.0, pad: ui.Insets.xy(PAD, 12.0) }) { mut v =>
+        line(mut v, "title", c.title, ui.Font { size_pt: 15.0, face: ui.FACE_SEMIBOLD }, p.text)
+        line(mut v, "about", c.text, BODY, if c.warns { p.warning } else { p.text })
+        if c.offer is .Nothing { return }
+        v.row("buttons", ui.Box { gap: 8.0, pad: ui.Insets { left: 0.0, top: 5.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+            if c.offer is .Notes { version } { button(mut v, "notes", "What's New", p, .OpenReleasePage { version }) }
+            let .Some(version) = s.updates.newer() else { return }
+            match c.offer {
+                .Install => {
+                    button(mut v, "install", "Update and Restart", p, .InstallUpdate)
+                    button(mut v, "notes", "What's New", p, .OpenReleasePage { version })
+                }
+                .InstallAgain => {
+                    button(mut v, "install", "Try Again", p, .InstallUpdate)
+                    button(mut v, "page", "Open Download Page", p, .OpenReleasePage { version })
+                }
+                .Download => button(mut v, "page", "Open Download Page", p, .OpenReleasePage { version })
+                .Nothing | .Notes { .. } => {}
+            }
+        }
+    }
 }
 
 fn trouble(mut v: ui.View<bloodcast.model.Msg>, text: str, p: Palette) {
@@ -279,11 +304,7 @@ fn updates(mut v: ui.View<bloodcast.model.Msg>, s: bloodcast.model.State, p: Pal
     divider(mut v, "version line", p)
     let news = s.updates.text()
     row(mut v, "version", "Bloodcast ${VERSION}", if news.is_empty() { "Closing this window leaves it running." } else { news }, p) { mut v =>
-        if s.updates.newer() is .Some(_) {
-            button(mut v, "page", "Open Download Page", p, .OpenDownloadPage)
-        } else {
-            button(mut v, "check", "Check Now", p, .CheckNow)
-        }
+        button(mut v, "check", "Check Now", p, .CheckNow)
         button_for(mut v, "quit", "Quit Bloodcast", p, .Quit)
     }
 }

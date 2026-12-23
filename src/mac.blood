@@ -7,6 +7,7 @@ pub const REPORTS_SHORTCUTS_MAY_HAVE_CHANGED: u8 = 's'
 pub const REPORTS_KEY_RECORDED: u8 = 'k'
 pub const REPORTS_FOLDER_CHOSEN: u8 = 'f'
 pub const REPORTS_UPDATE_ANSWERED: u8 = 'u'
+pub const REPORTS_UPDATE_NOT_INSTALLED: u8 = 'i'
 
 pub const LOGIN_NOT_AN_APP: i32 = -2
 pub const LOGIN_NOT_IN_APPLICATIONS_FOLDER: i32 = -1
@@ -18,6 +19,15 @@ pub const VISIT_KEYBOARD: i32 = 0
 pub const VISIT_FILES_AND_FOLDERS: i32 = 1
 pub const VISIT_PASTE_FROM_OTHER_APPS: i32 = 2
 pub const VISIT_LOGIN_ITEMS: i32 = 3
+
+pub const OBSTACLE_NONE: i32 = 0
+pub const OBSTACLE_RUNNING_COPY_NOT_FROM_US: i32 = 1
+pub const OBSTACLE_NOT_IN_APPLICATIONS: i32 = 2
+
+pub const INSTALL_UNREACHABLE: i32 = 0
+pub const INSTALL_NOT_UNPACKED: i32 = 1
+pub const INSTALL_NOT_GENUINE: i32 = 2
+pub const INSTALL_NOT_REPLACED: i32 = 3
 
 pub extern service Shim {
     fn create_app_before_ui_does() -> i32 = "bloodcast_create_app_before_ui_does"
@@ -41,6 +51,10 @@ pub extern service Shim {
     fn look_for_update_by_itself_after(seconds: u64, address: [u8]) = "bloodcast_look_for_update_by_itself_after"
     fn never_look_for_update_by_itself() = "bloodcast_never_look_for_update_by_itself"
     fn hold_update_answer_while_hidden_panel_draws() = "bloodcast_hold_update_answer_while_hidden_panel_draws"
+    fn update_obstacle() -> i32 = "bloodcast_update_obstacle"
+    fn install_update(address: [u8], version: [u8]) = "bloodcast_install_update"
+    fn install_problem() -> i32 = "bloodcast_install_problem"
+    fn was_started_by_update() -> i32 = "bloodcast_was_started_by_update"
     fn update_answer(mut out: [u8]) -> i64 = "bloodcast_update_answer"
     fn offer_update_in_menu(title: [u8]) = "bloodcast_offer_update_in_menu"
 }
