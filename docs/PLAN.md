@@ -9,8 +9,7 @@ One search box for apps, folders, files, emoji and symbols, with web search as t
 and can keep a history of copied text and links.
 
 **Left out on purpose:** AI features, service integrations, extensions, images or files in the clipboard history, window
-management, a calculator, searching inside files, and installing updates, which is [planned](UPDATES.md). Bloodcast only says when
-there is a new version, if you let it look.
+management, a calculator, and searching inside files.
 
 ## Decisions
 
@@ -33,7 +32,7 @@ there is a new version, if you let it look.
 ## Privacy
 
 Nothing leaves the Mac except a web search you choose to run, and a request to GitHub for the newest version, once a day if you
-turned that on, or when you click Check Now. Everything is stored in one folder that only your account can
+turned that on, or when you click Check Now. Updating downloads the new version from there. Everything is stored in one folder that only your account can
 read. Programs you run can read it too, and backups include it. Copied text never appears in messages, logs or the usage history.
 
 ## Speed targets

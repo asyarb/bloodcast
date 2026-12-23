@@ -1,7 +1,7 @@
 # Plan: updating Bloodcast from within
 
-**Status: approved, with the suggested answer to each question. Step 1 is built.** Written in December 2026
-for version 0.1.0. "What's New" waits for step 2, because until then the download page shows the notes too.
+**Status: approved, with the suggested answer to each question. Steps 1 and 2 are built, step 3 is not.** Written in December 2026
+for version 0.1.0.
 
 ## Recommendation
 
@@ -147,7 +147,8 @@ check, and then only link to the download page.
 
 What this does and does not cover:
 
-- **Going back** covers an app that macOS refuses or that crashes at once. It does not cover one that starts and then
+- **Going back** covers an app that macOS refuses, that crashes at once, or that hangs. If the old app is itself killed in those
+  seconds, the new one stays. It does not cover one that starts and then
   misbehaves. Then you download the older version by hand, and `release.sh` must be followed by really trying the app.
 - **The single-copy lock:** today a second copy ends at once. The new copy gets an argument that makes it wait up to 15 seconds instead,
   longer than the 3 seconds quitting may take. `BLOODCAST_DATA` is passed on, so both use the same data folder.
@@ -162,20 +163,15 @@ What this does and does not cover:
 
 Nothing appears in the panel, over other windows, or as a notification. Bloodcast never restarts unless you click.
 
-- **Settings**, in the row that shows the version:
+- **Settings:**
   - A switch, **Look for updates once a day**. Until you have answered, it is a question with two buttons, **Yes** and **No**.
-  - **Check Now**, which becomes **Update and Restart** when there is a new version, with **What's New** beside it. That opens the release
-    page in your browser.
-  - One line of text: "Up to date", "Downloading…", or what went wrong and what to do.
+  - **Check Now**, beside the version.
+  - When there is a new version, a card at the top with **Update and Restart** and **What's New**, which opens the release page in your
+    browser. The card also says what went wrong and what to do.
 - **Menu bar:** one more item at the top, **Update to 0.2.0…**, only while there is one. It opens the settings. The icon does not change.
 - **After an update** the settings window opens again and says "Updated to 0.2.0". You had it open when you clicked.
 
-| Problem | Text |
-|---|---|
-| Offline, only after **Check Now** | "Could not reach GitHub. Try again later." |
-| Failed check of the app | "The download is not a genuine Bloodcast, so it was not installed." |
-| No write access, or a wrong folder | "Bloodcast cannot replace itself here." with **Open Download Page** |
-| New app did not start | "Version 0.2.0 did not start, so 0.1.0 is still in use." |
+The texts for each problem are in `src/updates.blood`.
 
 ## Fit
 
@@ -259,5 +255,13 @@ only read or copied:
 release with our own files.
 
 **Assumed:** that the login item survives the swap; that a translocated app is always on a read-only disk (Apple
-[offers no supported way to tell](https://developer.apple.com/forums/thread/724969)); that `notarized` refuses an app with a Developer ID
-that Apple has not seen, for which no example was at hand. Step 3 settles the first and the last.
+[offers no supported way to tell](https://developer.apple.com/forums/thread/724969)). Step 3 settles the first.
+
+**Tried on 23 December 2026**, with step 2:
+
+- The rule in the app accepted the released 0.1.0. It refused that app after a change and a new signature with **our own certificate**,
+  because Apple had not seen it. It also refused another team, an ad hoc signature, a changed bit, an added file, a changed `Info.plist`, a
+  quarantine mark, a link in place of the app, and another version than the one offered.
+- `NSWorkspace` reports process -1 for an app that has already crashed, and nothing at all for one that hangs. So the old app looks for
+  the new one by its path.
+- Only the program that made it can list the temporary folder for replacing items.

@@ -162,6 +162,10 @@ fn run_ui(
             started = true
             let first_start = !s.settings.welcomed
             if first_start { bloodcast.setup.show(mut s) }
+            if bloodcast.mac.Shim.was_started_by_update() == 1 {
+                s.updates.install = .Done { version: running_version() }
+                bloodcast.setup.show(mut s)
+            }
         }
         if s.asked {
             s.asked = false
@@ -231,6 +235,7 @@ fn answer(reports: std.os.Fd, homes: [str], mut s: bloodcast.model.State) needs 
                 bloodcast.setup.exclude(mut s, std.text.from_utf8_lossy(path[..end]), homes)
             }
             bloodcast.mac.REPORTS_UPDATE_ANSWERED => take_update_answer(mut s)
+            bloodcast.mac.REPORTS_UPDATE_NOT_INSTALLED => s.updates.install = .Failed { problem: install_problem() }
             _ => {}
         }
     }
@@ -238,12 +243,33 @@ fn answer(reports: std.os.Fd, homes: [str], mut s: bloodcast.model.State) needs 
 
 const UNREADABLE_VERSION_IS_NEVER_BEHIND: bloodcast.updates.Version = bloodcast.updates.Version { major: std.u64.MAX, minor: 0 }
 
+fn running_version() -> bloodcast.updates.Version { bloodcast.updates.read_version(bloodcast.settings_view.VERSION) ?? UNREADABLE_VERSION_IS_NEVER_BEHIND }
+
+fn update_obstacle() -> bloodcast.updates.Obstacle needs { bloodcast.mac.Shim } {
+    match bloodcast.mac.Shim.update_obstacle() {
+        bloodcast.mac.OBSTACLE_NONE => .None
+        bloodcast.mac.OBSTACLE_RUNNING_COPY_NOT_FROM_US => .RunningCopyNotFromUs
+        bloodcast.mac.OBSTACLE_NOT_IN_APPLICATIONS => .NotInApplications
+        _ => .NotWritable
+    }
+}
+
+fn install_problem() -> bloodcast.updates.Problem needs { bloodcast.mac.Shim } {
+    match bloodcast.mac.Shim.install_problem() {
+        bloodcast.mac.INSTALL_UNREACHABLE => .Unreachable
+        bloodcast.mac.INSTALL_NOT_UNPACKED => .NotUnpacked
+        bloodcast.mac.INSTALL_NOT_GENUINE => .NotGenuine
+        bloodcast.mac.INSTALL_NOT_REPLACED => .NotReplaced
+        _ => .DidNotStart
+    }
+}
+
 fn take_update_answer(mut s: bloodcast.model.State) needs { std.sys.Clock, bloodcast.mac.Shim } {
     let bytes: [u8; 4096] = [0; 4096]
     let len = bloodcast.mac.Shim.update_answer(mut bytes)
-    let running = bloodcast.updates.read_version(bloodcast.settings_view.VERSION) ?? UNREADABLE_VERSION_IS_NEVER_BEHIND
     let answer: Option<[u8]> = if len < 0 { .None } else { .Some(bytes[..len.to_u64()]) }
-    s.finish_update_check(answer, running, macos_version(), bloodcast.worker.now())
+    if len >= 0 { s.updates.obstacle = update_obstacle() }
+    s.finish_update_check(answer, running_version(), macos_version(), bloodcast.worker.now())
 }
 
 fn macos_version() -> bloodcast.updates.Version needs { bloodcast.mac.Shim } {
@@ -319,6 +345,7 @@ fn run_errands(
                 .LoginItems => bloodcast.mac.VISIT_LOGIN_ITEMS
             })
             .LookForUpdate => bloodcast.mac.Shim.look_for_update(bloodcast.updates.NEWEST_RELEASE)
+            .InstallUpdate { version } => bloodcast.mac.Shim.install_update(version.download(), version.text())
             .ForgetUsage => { let _ = jobs.send(.Forget) }
             .Reindex => {
                 let rules = s.settings.rules()

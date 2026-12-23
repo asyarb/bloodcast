@@ -92,9 +92,13 @@ It keeps the last 500 items for up to 30 days. Pictures, files and texts over 10
 
 ## Update
 
-If you let Bloodcast look for updates, its menu bar menu and settings say when there is a new version. It does not install
-it: quit Bloodcast, download the [latest release](https://github.com/asyarb/bloodcast/releases/latest),
-replace the app in your Applications folder, and open it.
+If you let Bloodcast look for updates, its menu bar menu and settings say when there is a new version. Click "Update and
+Restart" in the settings. Bloodcast downloads it, checks that it is genuine, and restarts. If the new version does not start,
+the old one goes back.
+
+Version 0.1.0 cannot do this, and neither can a copy outside the Applications folder. Then quit Bloodcast, download the
+[latest release](https://github.com/asyarb/bloodcast/releases/latest), replace the app in your Applications folder, and open it.
+
 Your settings and history are kept. macOS may ask for folder access again.
 
 ## Uninstall

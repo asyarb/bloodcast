@@ -1,14 +1,18 @@
 #import <AppKit/AppKit.h>
 #import <Carbon/Carbon.h>
 #import <CoreServices/CoreServices.h>
+#import <Security/Security.h>
 #import <ServiceManagement/ServiceManagement.h>
 #include <fcntl.h>
 #include <signal.h>
 #include <stdatomic.h>
+#include <libproc.h>
 #include <sys/attr.h>
+#include <sys/mount.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/vnode.h>
+#include <sys/xattr.h>
 
 #define countof(array) (sizeof(array) / sizeof *(array))
 
@@ -20,6 +24,7 @@ typedef enum : char {
     REPORT_KEY_RECORDED = 'k',
     REPORT_FOLDER_CHOSEN = 'f',
     REPORT_UPDATE_ANSWERED = 'u',
+    REPORT_UPDATE_NOT_INSTALLED = 'i',
 } Report;
 
 static int mainLoop = -1;
@@ -116,7 +121,19 @@ void bloodcast_look_up_keyboard_languages_before_first_key(void) {
     CFRelease(keyboard);
 }
 
-static void survive_other_copies_until_main_loop_listens(void) { signal(SIGUSR1, SIG_IGN); }
+enum { SHOW_YOURSELF = SIGUSR1, YOUR_UPDATE_HAS_STARTED = SIGUSR2 };
+
+static void survive_other_copies_until_main_loop_listens(void) {
+    signal(SHOW_YOURSELF, SIG_IGN);
+    signal(YOUR_UPDATE_HAS_STARTED, SIG_IGN);
+}
+
+static NSString *const AFTER_UPDATE = @"--after-update";
+static const uint64_t LONGER_THAN_QUITTING_TAKES = 15 * NSEC_PER_SEC;
+
+int32_t bloodcast_was_started_by_update(void) {
+    @autoreleasepool { return [NSProcessInfo.processInfo.arguments containsObject:AFTER_UPDATE] ? 1 : 0; }
+}
 
 static int open_lock_kept_until_exit(NSString *folder) {
     [NSFileManager.defaultManager createDirectoryAtPath:folder withIntermediateDirectories:YES
@@ -132,6 +149,9 @@ int32_t bloodcast_is_only_copy_or_show_the_other(const uint8_t *dir, uint64_t di
     @autoreleasepool {
         NSString *folder = text_from(dir, dir_len);
         int lock = folder ? open_lock_kept_until_exit(folder) : -1;
+        bool replacesTheOther = bloodcast_was_started_by_update();
+        bool hasToldTheOther = false;
+        uint64_t started = clock_gettime_nsec_np(CLOCK_MONOTONIC);
         while (lock >= 0) {
             struct flock mine = whole_file(), holder = whole_file();
             if (fcntl(lock, F_SETLK, &mine) == 0) return 1;
@@ -139,8 +159,14 @@ int32_t bloodcast_is_only_copy_or_show_the_other(const uint8_t *dir, uint64_t di
             if (!anotherHoldsIt || fcntl(lock, F_GETLK, &holder) != 0) break;
             if (holder.l_type == F_UNLCK) continue;
             bool holderIsOneProcess = holder.l_pid > 1;
-            if (holderIsOneProcess) kill(holder.l_pid, SIGUSR1);
-            return 0;
+            if (!replacesTheOther) {
+                if (holderIsOneProcess) kill(holder.l_pid, SHOW_YOURSELF);
+                return 0;
+            }
+            if (holderIsOneProcess && !hasToldTheOther) kill(holder.l_pid, YOUR_UPDATE_HAS_STARTED);
+            hasToldTheOther = true;
+            if (clock_gettime_nsec_np(CLOCK_MONOTONIC) - started > LONGER_THAN_QUITTING_TAKES) return 0;
+            usleep(20000);
         }
         return 1;
     }
@@ -219,7 +245,7 @@ void bloodcast_report_to_once_window_is_open(int32_t fd) {
                                                                name:NSWorkspaceDidDeactivateApplicationNotification object:nil];
         // `ui.app` does not notice a second launch: https://github.com/anomalyco/blood/issues/355
         static dispatch_source_t secondCopy;
-        secondCopy = dispatch_source_create(DISPATCH_SOURCE_TYPE_SIGNAL, SIGUSR1, 0, dispatch_get_main_queue());
+        secondCopy = dispatch_source_create(DISPATCH_SOURCE_TYPE_SIGNAL, SHOW_YOURSELF, 0, dispatch_get_main_queue());
         dispatch_source_set_event_handler(secondCopy, ^{ report(REPORT_OPENED_AGAIN); });
         dispatch_resume(secondCopy);
         add_menu_bar_item();
@@ -710,37 +736,53 @@ int64_t bloodcast_clip_read_may_wait_for_user(uint8_t *out, uint64_t out_len) {
     }
 }
 
-static const NSUInteger MOST_UPDATE_BYTES = 4096;
-static NSData *updateAnswer;
 static dispatch_time_t hiddenPanelCanDraw = DISPATCH_TIME_NOW;
 
 void bloodcast_hold_update_answer_while_hidden_panel_draws(void) {
     hiddenPanelCanDraw = dispatch_time(DISPATCH_TIME_NOW, 100 * NSEC_PER_MSEC);
 }
 
+static void report_once_hidden_panel_can_draw(Report what, dispatch_block_t remember) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        dispatch_after(hiddenPanelCanDraw, dispatch_get_main_queue(), ^{
+            remember();
+            report(what);
+        });
+    });
+}
+
+static dispatch_queue_t update_queue(void) {
+    static dispatch_queue_t queue;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ queue = dispatch_queue_create("com.asyarb.bloodcast.update", DISPATCH_QUEUE_SERIAL); });
+    return queue;
+}
+
+typedef void (^Received)(NSData *);
+
 @interface UpdateRequest : NSObject <NSURLSessionDataDelegate>
 @end
 
 @implementation UpdateRequest {
+    NSUInteger most;
+    Received then;
     NSMutableData *received;
+}
+- (instancetype)initWithMost:(NSUInteger)bytes then:(Received)block {
+    if ((self = [super init])) most = bytes, then = block, received = [NSMutableData new];
+    return self;
 }
 - (void)URLSession:(NSURLSession *)session dataTask:(NSURLSessionDataTask *)task didReceiveData:(NSData *)data {
     (void)session;
-    if (!received) received = [NSMutableData new];
     [received appendData:data];
-    if (received.length > MOST_UPDATE_BYTES) [task cancel];
+    if (received.length > most) [task cancel];
 }
 - (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task didCompleteWithError:(NSError *)error {
     [session finishTasksAndInvalidate];
     NSHTTPURLResponse *response = (NSHTTPURLResponse *)task.response;
     bool found = !error && [response isKindOfClass:NSHTTPURLResponse.class] && response.statusCode == 200;
-    NSData *answer = found ? [received copy] : nil;
-    dispatch_async(dispatch_get_main_queue(), ^{
-        dispatch_after(hiddenPanelCanDraw, dispatch_get_main_queue(), ^{
-            updateAnswer = answer;
-            report(REPORT_UPDATE_ANSWERED);
-        });
-    });
+    NSData *whole = found ? received : nil;
+    dispatch_async(update_queue(), ^{ then(whole); });
 }
 @end
 
@@ -753,20 +795,240 @@ static NSURLSessionConfiguration *request_that_says_nothing_about_the_user(void)
     how.URLCache = nil;
     how.requestCachePolicy = NSURLRequestReloadIgnoringLocalCacheData;
     how.timeoutIntervalForRequest = 15;
-    how.timeoutIntervalForResource = 30;
     return how;
 }
 
-static void ask_for_update(NSURL *address) {
-    NSURLSession *session = [NSURLSession sessionWithConfiguration:request_that_says_nothing_about_the_user()
-                                                          delegate:[UpdateRequest new] delegateQueue:nil];
+static void receive(NSURL *address, NSUInteger most, NSTimeInterval limit, Received then) {
+    NSURLSessionConfiguration *how = request_that_says_nothing_about_the_user();
+    how.timeoutIntervalForResource = limit;
+    NSURLSession *session = [NSURLSession sessionWithConfiguration:how delegate:[[UpdateRequest alloc] initWithMost:most then:then] delegateQueue:nil];
     [[session dataTaskWithURL:address] resume];
+}
+
+static NSString *const GENUINE = @"anchor apple generic and identifier \"com.asyarb.bloodcast\" and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = \"D3MWLH4B8P\" and notarized";
+
+static NSString *version_if_genuine(NSURL *app) {
+    SecStaticCodeRef code = NULL;
+    SecRequirementRef rule = NULL;
+    CFDictionaryRef signedFacts = NULL;
+    NSString *version = nil;
+    const SecCSFlags everything = kSecCSCheckAllArchitectures | kSecCSStrictValidate | kSecCSCheckNestedCode | kSecCSRestrictSymlinks;
+    if (SecRequirementCreateWithString((__bridge CFStringRef)GENUINE, kSecCSDefaultFlags, &rule) == errSecSuccess &&
+        SecStaticCodeCreateWithPath((__bridge CFURLRef)app, kSecCSDefaultFlags, &code) == errSecSuccess &&
+        SecStaticCodeCheckValidityWithErrors(code, everything, rule, NULL) == errSecSuccess &&
+        SecCodeCopySigningInformation(code, kSecCSSigningInformation, &signedFacts) == errSecSuccess) {
+        NSDictionary *info = ((__bridge NSDictionary *)signedFacts)[(__bridge NSString *)kSecCodeInfoPList];
+        version = info[@"CFBundleShortVersionString"];
+    }
+    if (signedFacts) CFRelease(signedFacts);
+    if (code) CFRelease(code);
+    if (rule) CFRelease(rule);
+    return [version isKindOfClass:NSString.class] ? version : nil;
+}
+
+typedef enum : int32_t {
+    OBSTACLE_NONE = 0,
+    OBSTACLE_RUNNING_COPY_NOT_FROM_US = 1,
+    OBSTACLE_NOT_IN_APPLICATIONS = 2,
+    OBSTACLE_NOT_WRITABLE = 3,
+} UpdateObstacle;
+
+static UpdateObstacle obstacle_to_replacing_this_app(void) {
+    NSURL *app = NSBundle.mainBundle.bundleURL;
+    struct statfs disk;
+    if (!version_if_genuine(app)) return OBSTACLE_RUNNING_COPY_NOT_FROM_US;
+    if (!is_in_applications_folder(app.path)) return OBSTACLE_NOT_IN_APPLICATIONS;
+    bool writable = access(app.fileSystemRepresentation, W_OK) == 0 &&
+                    access(app.URLByDeletingLastPathComponent.fileSystemRepresentation, W_OK) == 0 &&
+                    statfs(app.fileSystemRepresentation, &disk) == 0 && !(disk.f_flags & MNT_RDONLY);
+    return writable ? OBSTACLE_NONE : OBSTACLE_NOT_WRITABLE;
+}
+
+static NSData *updateAnswer;
+static UpdateObstacle updateObstacle;
+
+int32_t bloodcast_update_obstacle(void) { return updateObstacle; }
+
+static void ask_for_update(NSURL *address) {
+    receive(address, 4096, 30, ^(NSData *answer) {
+        UpdateObstacle obstacle = answer ? obstacle_to_replacing_this_app() : OBSTACLE_NONE;
+        report_once_hidden_panel_can_draw(REPORT_UPDATE_ANSWERED, ^{
+            updateAnswer = answer;
+            updateObstacle = obstacle;
+        });
+    });
 }
 
 void bloodcast_look_for_update(const uint8_t *address, uint64_t address_len) {
     @autoreleasepool {
         NSURL *url = [NSURL URLWithString:text_from(address, address_len)];
-        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{ ask_for_update(url); });
+        dispatch_async(update_queue(), ^{ ask_for_update(url); });
+    }
+}
+
+typedef enum : int32_t {
+    INSTALL_UNREACHABLE = 0,
+    INSTALL_NOT_UNPACKED = 1,
+    INSTALL_NOT_GENUINE = 2,
+    INSTALL_NOT_REPLACED = 3,
+    INSTALL_DID_NOT_START = 4,
+} InstallProblem;
+
+static InstallProblem installProblem;
+
+int32_t bloodcast_install_problem(void) { return installProblem; }
+
+static void give_up_installing(InstallProblem why, NSURL *work) {
+    if (work) [NSFileManager.defaultManager removeItemAtURL:work error:NULL];
+    report_once_hidden_panel_can_draw(REPORT_UPDATE_NOT_INSTALLED, ^{ installProblem = why; });
+}
+
+static uint64_t bytes_inside(NSURL *folder) {
+    uint64_t all = 0;
+    for (NSURL *item in [NSFileManager.defaultManager enumeratorAtURL:folder includingPropertiesForKeys:@[ NSURLFileSizeKey ] options:0 errorHandler:nil]) {
+        NSNumber *size = nil;
+        if ([item getResourceValue:&size forKey:NSURLFileSizeKey error:NULL]) all += size.unsignedLongLongValue;
+    }
+    return all;
+}
+
+static const uint64_t MOST_DOWNLOADED_BYTES = 64 << 20;
+static const uint64_t MOST_UNPACKED_BYTES = 256 << 20;
+
+static bool unpack(NSURL *zip, NSURL *into) {
+    NSTask *ditto = [NSTask new];
+    ditto.executableURL = [NSURL fileURLWithPath:@"/usr/bin/ditto"];
+    ditto.arguments = @[ @"-x", @"-k", zip.path, into.path ];
+    ditto.standardError = NSFileHandle.fileHandleWithNullDevice;
+    if (![ditto launchAndReturnError:NULL]) return false;
+    while (ditto.running) {
+        if (bytes_inside(into) > MOST_UNPACKED_BYTES) [ditto terminate];
+        usleep(20000);
+    }
+    return ditto.terminationReason == NSTaskTerminationReasonExit && ditto.terminationStatus == 0;
+}
+
+static bool is_marked_as_quarantined(NSURL *app) {
+    const char *mark = "com.apple.quarantine";
+    if (getxattr(app.fileSystemRepresentation, mark, NULL, 0, 0, XATTR_NOFOLLOW) >= 0) return true;
+    for (NSURL *item in [NSFileManager.defaultManager enumeratorAtURL:app includingPropertiesForKeys:nil options:0 errorHandler:nil])
+        if (getxattr(item.fileSystemRepresentation, mark, NULL, 0, 0, XATTR_NOFOLLOW) >= 0) return true;
+    return false;
+}
+
+static bool is_the_offered_version(NSURL *app, NSString *version) {
+    struct stat found;
+    return lstat(app.fileSystemRepresentation, &found) == 0 && S_ISDIR(found.st_mode) && !is_marked_as_quarantined(app) &&
+           [version_if_genuine(app) isEqualToString:version];
+}
+
+static bool exchange(NSURL *one, NSURL *other) {
+    return renamex_np(one.fileSystemRepresentation, other.fileSystemRepresentation, RENAME_SWAP) == 0;
+}
+
+static NSArray<NSNumber *> *own_processes_running(NSURL *app) {
+    NSString *program = [app URLByAppendingPathComponent:@"Contents/MacOS/Bloodcast"].path;
+    char wanted[PATH_MAX], path[PROC_PIDPATHINFO_MAXSIZE];
+    if (!realpath(program.fileSystemRepresentation, wanted)) return @[];
+    NSMutableArray<NSNumber *> *found = [NSMutableArray new];
+    NSMutableData *all = [NSMutableData dataWithLength:(NSUInteger)(proc_listallpids(NULL, 0) + 64) * sizeof(pid_t)];
+    int count = proc_listallpids(all.mutableBytes, (int)all.length);
+    const pid_t *pids = all.bytes;
+    for (int i = 0; i < count; i++) {
+        bool own = pids[i] > 0 && pids[i] != getpid() && kill(pids[i], 0) == 0;
+        if (own && proc_pidpath(pids[i], path, sizeof path) > 0 && strcmp(path, wanted) == 0) [found addObject:@(pids[i])];
+    }
+    return found;
+}
+
+static bool waitsForNewCopy;
+static bool newCopyWasStarted;
+
+static void go_back_to(NSURL *old, NSURL *place, NSURL *work) {
+    waitsForNewCopy = false;
+    for (NSNumber *pid in own_processes_running(place)) kill(pid.intValue, SIGKILL);
+    bool oldIsBack = exchange(old, place);
+    give_up_installing(INSTALL_DID_NOT_START, oldIsBack ? work : nil);
+}
+
+static const uint64_t NEW_COPY_STARTS_WITHIN = 10 * NSEC_PER_SEC;
+
+static void go_back_unless_new_copy_starts(NSURL *old, NSURL *place, NSURL *work, dispatch_time_t limit) {
+    if (!waitsForNewCopy) return;
+    bool runs = own_processes_running(place).count > 0;
+    bool ended = newCopyWasStarted && !runs;
+    newCopyWasStarted = newCopyWasStarted || runs;
+    if (ended || dispatch_time(DISPATCH_TIME_NOW, 0) > limit) return go_back_to(old, place, work);
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 200 * NSEC_PER_MSEC), update_queue(),
+                   ^{ go_back_unless_new_copy_starts(old, place, work, limit); });
+}
+
+static void quit_once_new_copy_has_started(NSURL *work) {
+    static dispatch_source_t started;
+    if (started) dispatch_source_cancel(started);
+    started = dispatch_source_create(DISPATCH_SOURCE_TYPE_SIGNAL, YOUR_UPDATE_HAS_STARTED, 0, update_queue());
+    dispatch_source_set_event_handler(started, ^{
+        if (!waitsForNewCopy) return;
+        waitsForNewCopy = false;
+        [NSFileManager.defaultManager removeItemAtURL:work error:NULL];
+        dispatch_async(dispatch_get_main_queue(), ^{ report(REPORT_QUIT); });
+    });
+    dispatch_resume(started);
+}
+
+static NSWorkspaceOpenConfiguration *beside_this_copy_with_the_same_data(void) {
+    NSWorkspaceOpenConfiguration *how = [NSWorkspaceOpenConfiguration configuration];
+    how.createsNewApplicationInstance = YES;
+    how.addsToRecentItems = NO;
+    how.arguments = @[ AFTER_UPDATE ];
+    NSMutableDictionary *same = [NSMutableDictionary new];
+    for (NSString *name in @[ @"HOME", @"BLOODCAST_DATA" ]) same[name] = NSProcessInfo.processInfo.environment[name];
+    how.environment = same;
+    return how;
+}
+
+static void start_new_copy(NSURL *old, NSURL *place, NSURL *work) {
+    waitsForNewCopy = true;
+    newCopyWasStarted = false;
+    quit_once_new_copy_has_started(work);
+    [NSWorkspace.sharedWorkspace openApplicationAtURL:place configuration:beside_this_copy_with_the_same_data()
+                                    completionHandler:^(NSRunningApplication *app, NSError *refused) {
+        (void)app;
+        dispatch_async(update_queue(), ^{
+            if (!waitsForNewCopy) return;
+            newCopyWasStarted = true;
+            if (refused) go_back_to(old, place, work);
+        });
+    }];
+    go_back_unless_new_copy_starts(old, place, work, dispatch_time(DISPATCH_TIME_NOW, NEW_COPY_STARTS_WITHIN));
+}
+
+static void install(NSData *download, NSString *version) {
+    if (!download) return give_up_installing(INSTALL_UNREACHABLE, nil);
+    NSURL *place = NSBundle.mainBundle.bundleURL;
+    if (obstacle_to_replacing_this_app() != OBSTACLE_NONE) return give_up_installing(INSTALL_NOT_REPLACED, nil);
+    NSURL *work = [NSFileManager.defaultManager URLForDirectory:NSItemReplacementDirectory inDomain:NSUserDomainMask
+                                              appropriateForURL:place create:YES error:NULL];
+    if (!work) return give_up_installing(INSTALL_NOT_REPLACED, nil);
+    NSURL *zip = [work URLByAppendingPathComponent:@"download.zip"];
+    NSURL *unpacked = [work URLByAppendingPathComponent:@"unpacked" isDirectory:YES];
+    if (![download writeToURL:zip atomically:NO] || !unpack(zip, unpacked)) return give_up_installing(INSTALL_NOT_UNPACKED, work);
+    NSURL *app = [unpacked URLByAppendingPathComponent:@"Bloodcast.app" isDirectory:YES];
+    if (!is_the_offered_version(app, version)) return give_up_installing(INSTALL_NOT_GENUINE, work);
+    if (!exchange(app, place)) return give_up_installing(INSTALL_NOT_REPLACED, work);
+    NSURL *old = app;
+    bool stillGenuineInPlace = is_the_offered_version(place, version);
+    if (stillGenuineInPlace) return start_new_copy(old, place, work);
+    bool oldIsBack = exchange(old, place);
+    give_up_installing(INSTALL_NOT_GENUINE, oldIsBack ? work : nil);
+}
+
+void bloodcast_install_update(const uint8_t *address, uint64_t address_len, const uint8_t *version, uint64_t version_len) {
+    @autoreleasepool {
+        NSURL *url = [NSURL URLWithString:text_from(address, address_len)];
+        NSString *offered = text_from(version, version_len);
+        const NSTimeInterval tenMinutes = 600;
+        dispatch_async(update_queue(), ^{ receive(url, MOST_DOWNLOADED_BYTES, tenMinutes, ^(NSData *download) { install(download, offered); }); });
     }
 }
 

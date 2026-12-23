@@ -61,6 +61,35 @@ test "a failed check is told only to a user who waits for it, and keeps what is 
     assert u.text() == "Up to date."
 }
 
+test "only a newer version is installed, once at a time, and from our own releases" {
+    let old = after(offer("0.9.1", "15.0"))
+    assert old.start_install() is .None && old.install is .Idle
+    let u = after(offer("1.0.0", "15.0"))
+    let .Some(v) = u.start_install() else { fail std.NotFound {} }
+    assert v.download() == "https://github.com/asyarb/bloodcast/releases/download/v1.0.0/Bloodcast-1.0.0.zip"
+    assert u.start_install() is .None
+    u.install = .Failed { problem: .Unreachable }
+    assert u.start_install() == .Some(v)
+}
+
+test "a copy that cannot replace itself offers the download page, and says why" {
+    for obstacle in [bloodcast.updates.Obstacle.RunningCopyNotFromUs, .NotInApplications, .NotWritable] {
+        let u = after(offer("1.0.0", "15.0"))
+        u.obstacle = obstacle
+        assert u.start_install() is .None
+        let .Some(c) = u.card("0.9.1") else { fail std.NotFound {} }
+        assert c.offer is .Download && !c.text.is_empty()
+    }
+}
+
+test "after a failure the card says what is still in use, and offers another try" {
+    let u = after(offer("1.0.0", "15.0"))
+    u.install = .Failed { problem: .DidNotStart }
+    let .Some(c) = u.card("0.9.1") else { fail std.NotFound {} }
+    assert c.text == "Version 1.0.0 did not start, so 0.9.1 is still in use." && c.offer is .InstallAgain && c.warns
+    assert after(offer("0.9.1", "15.0")).card("0.9.1") is .None
+}
+
 test "the next check is a day after the last one, but never just after launch" {
     assert bloodcast.updates.wait_s(0, 100 * DAY) == 600
     assert bloodcast.updates.wait_s(100 * DAY, 100 * DAY) == DAY

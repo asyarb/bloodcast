@@ -37,6 +37,7 @@ pub enum Errand {
     ForgetUsage
     Reindex
     LookForUpdate
+    InstallUpdate { version: bloodcast.updates.Version }
 }
 
 @derive(Copy, Eq, Show)
@@ -84,7 +85,8 @@ pub enum Msg {
     Visit { place: Place }
     LookForUpdates { daily: bool }
     CheckNow
-    OpenDownloadPage
+    InstallUpdate
+    OpenReleasePage { version: bloodcast.updates.Version }
     Tick
 }
 
@@ -109,6 +111,7 @@ pub fn update(mut s: bloodcast.model.State, move msg: Msg) {
         .Close => {
             s.setup.open = false
             s.setup.recording = .None
+            if s.updates.install is .Done { .. } { s.updates.install = .Idle }
         }
         .Focus { focused } => if focused { s.setup.look = .Fully } else { s.setup.recording = .None }
         .Record { which } => {
@@ -174,8 +177,9 @@ pub fn update(mut s: bloodcast.model.State, move msg: Msg) {
             if daily { check_now(mut s) }
         }
         .CheckNow => check_now(mut s)
-        .OpenDownloadPage => if s.updates.newer() is .Some(v) {
-            let page = bloodcast.model.Item { kind: .Web, name: "Download page", path: v.page(), detail: "" }
+        .InstallUpdate => if s.updates.start_install() is .Some(version) { s.setup.errands.push(.InstallUpdate { version }) }
+        .OpenReleasePage { version } => {
+            let page = bloodcast.model.Item { kind: .Web, name: "Release page", path: version.page(), detail: "" }
             s.requests.push(bloodcast.model.Request { action: .Open, item: page, query: "" })
         }
         .Tick => if s.setup.look is .Not { s.setup.look = .Briefly }
