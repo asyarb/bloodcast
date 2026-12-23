@@ -32,6 +32,16 @@ test "apps are found in every root, in subfolders, and in Finder's own place" {
     }
 }
 
+test "tools that macOS keeps out of Applications are found, but not its background programs next to them" {
+    provide { std.sys.MemFs } {
+        folders([
+            "/System/Library/CoreServices/Applications/Keychain Access.app/Contents"
+            "/System/Library/CoreServices/Dock.app/Contents"
+        ])?
+        assert found() == ["/System/Library/CoreServices/Applications/Keychain Access.app"]
+    }
+}
+
 test "missing folders are skipped" {
     provide { std.sys.MemFs } { assert found().is_empty() }
 }

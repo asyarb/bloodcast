@@ -104,7 +104,7 @@ Search, ranking, usage history, clipboard rules and URL building do no I/O, so t
 
 ### Sources
 
-- **Apps:** `/Applications`, `/System/Applications`, `~/Applications` and Finder, refreshed when those
+- **Apps:** `/Applications`, `/System/Applications`, `/System/Library/CoreServices/Applications`, `~/Applications` and Finder, refreshed when those
   folders change and each time the panel opens. Subfolders are searched four levels deep. Hidden items,
   helper apps inside other apps, and links to folders are left out. An app reached twice is listed once.
 - **Files and folders:** an in-memory index of about 120,000 entries on this Mac. It is saved to disk so
