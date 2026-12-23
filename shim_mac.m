@@ -2,7 +2,10 @@
 #import <AppKit/AppKit.h>
 #import <Carbon/Carbon.h>
 #import <CoreServices/CoreServices.h>
+#import <ServiceManagement/ServiceManagement.h>
+#include <signal.h>
 #include <stdatomic.h>
+#include <sys/file.h>
 #include <sys/attr.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
@@ -13,10 +16,59 @@
 @interface BloodcastApplication : NSApplication
 @end
 
+// What the shim has to tell the main loop goes through a pipe, one byte each: 'q' to quit, 'o' if the app was opened
+// again, 's' if the shortcuts of macOS may have changed, 'k' for a recorded key, 'f' for a chosen folder.
+static int reports = -1;
+static void report(char what) { if (reports >= 0) (void)write(reports, &what, 1); }
+
+static bool recording;
+static uint8_t recordedKey[6];
+static NSString *chosenFolder;
+
+// A shortcut as the key's number (2 bytes) and Carbon's modifiers (4).
+static void put_shortcut(uint8_t *to, uint16_t key, uint32_t mods) {
+    memcpy(to, &key, 2);
+    memcpy(to + 2, &mods, 4);
+}
+
 @implementation BloodcastApplication
 - (BOOL)setActivationPolicy:(NSApplicationActivationPolicy)policy {
     (void)policy;
     return [super setActivationPolicy:NSApplicationActivationPolicyAccessory];
+}
+// `ui` answers macOS with "not now" when asked to quit, which would also stop a logout. Bloodcast always agrees: the main
+// loop saves what it has to and ends the program.
+- (void)terminate:(id)sender {
+    if (reports >= 0) report('q');
+    else [super terminate:sender];
+}
+- (void)quitEvent:(NSAppleEventDescriptor *)event reply:(NSAppleEventDescriptor *)reply {
+    (void)event, (void)reply;
+    report('q');
+}
+- (void)reopenEvent:(NSAppleEventDescriptor *)event reply:(NSAppleEventDescriptor *)reply {
+    (void)event, (void)reply;
+    report('o');
+}
+- (void)appWentBack:(NSNotification *)note {
+    NSRunningApplication *app = note.userInfo[NSWorkspaceApplicationKey];
+    if ([app.bundleIdentifier isEqualToString:@"com.apple.systempreferences"]) report('s');
+}
+// While a shortcut is recorded, keys go nowhere else. Otherwise Cmd+W would close the window, for example. `ui` gives no
+// key numbers, which a shortcut needs.
+- (NSEvent *)nextEventMatchingMask:(NSEventMask)mask untilDate:(NSDate *)until inMode:(NSRunLoopMode)mode dequeue:(BOOL)dequeue {
+    NSEvent *event = [super nextEventMatchingMask:mask untilDate:until inMode:mode dequeue:dequeue];
+    while (recording && dequeue && event.type == NSEventTypeKeyDown) {
+        NSEventModifierFlags held = event.modifierFlags;
+        uint32_t mods = (held & NSEventModifierFlagCommand ? cmdKey : 0) | (held & NSEventModifierFlagShift ? shiftKey : 0) |
+                        (held & NSEventModifierFlagOption ? optionKey : 0) | (held & NSEventModifierFlagControl ? controlKey : 0);
+        if (!event.isARepeat) {
+            put_shortcut(recordedKey, event.keyCode, mods);
+            report('k');
+        }
+        event = [super nextEventMatchingMask:mask untilDate:NSDate.distantPast inMode:mode dequeue:dequeue];
+    }
+    return event;
 }
 @end
 
@@ -43,6 +95,193 @@ void bloodcast_prepare_typing(void) {
     if (!keyboard) return;
     TISGetInputSourceProperty(keyboard, kTISPropertyInputSourceLanguages);
     CFRelease(keyboard);
+}
+
+// Makes this the only copy that uses the data folder `dir`. Returns 1 if it is, or if the folder cannot be used, and 0 if
+// there is another, which is then asked to show itself. The lock goes when the program ends, however it ends.
+int32_t bloodcast_be_the_only_copy(const uint8_t *dir, uint64_t dir_len) {
+    // Until the main loop listens, a second copy must not end this one.
+    signal(SIGUSR1, SIG_IGN);
+    @autoreleasepool {
+        NSString *folder = [[NSString alloc] initWithBytes:dir length:dir_len encoding:NSUTF8StringEncoding];
+        if (!folder) return 1;
+        [NSFileManager.defaultManager createDirectoryAtPath:folder withIntermediateDirectories:YES
+                                                 attributes:@{ NSFilePosixPermissions : @0700 } error:NULL];
+        int fd = open([folder stringByAppendingPathComponent:@"running.lock"].fileSystemRepresentation,
+                      O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600);
+        if (fd < 0) return 1;
+        char text[16] = {0};
+        if (flock(fd, LOCK_EX | LOCK_NB) == 0) {
+            int length = snprintf(text, sizeof text, "%d", getpid());
+            ftruncate(fd, 0);
+            pwrite(fd, text, (size_t)length, 0);
+            return 1;  // The lock lasts as long as `fd` is open.
+        }
+        bool taken = errno == EWOULDBLOCK;
+        // The other copy may have started just now and not have written its number yet.
+        for (int i = 0; taken && i < 20 && pread(fd, text, sizeof text - 1, 0) <= 0; i++) usleep(10000);
+        pid_t other = atoi(text);
+        close(fd);
+        if (!taken) return 1;
+        if (other > 1) kill(other, SIGUSR1);
+        return 0;
+    }
+}
+
+// Starts writing to `fd` what the main loop has to know. Call once a window is open, because `ui` sets up the menu then.
+void bloodcast_report_to(int32_t fd) {
+    @autoreleasepool {
+        reports = fd;
+        NSAppleEventManager *events = NSAppleEventManager.sharedAppleEventManager;
+        [events setEventHandler:NSApp andSelector:@selector(quitEvent:reply:) forEventClass:kCoreEventClass andEventID:kAEQuitApplication];
+        [events setEventHandler:NSApp andSelector:@selector(reopenEvent:reply:) forEventClass:kCoreEventClass andEventID:kAEReopenApplication];
+        for (NSMenuItem *item in NSApp.mainMenu.itemArray.firstObject.submenu.itemArray) {
+            if (![item.keyEquivalent isEqualToString:@"q"]) continue;
+            item.target = NSApp;
+            item.action = @selector(terminate:);
+        }
+        [NSWorkspace.sharedWorkspace.notificationCenter addObserver:NSApp selector:@selector(appWentBack:)
+                                                               name:NSWorkspaceDidDeactivateApplicationNotification object:nil];
+        static dispatch_source_t again;
+        again = dispatch_source_create(DISPATCH_SOURCE_TYPE_SIGNAL, SIGUSR1, 0, dispatch_get_main_queue());
+        dispatch_source_set_event_handler(again, ^{ report('o'); });
+        dispatch_resume(again);
+    }
+}
+
+// The shortcuts of macOS that are turned on, as a record each. Only reads them. Returns the number of bytes.
+uint64_t bloodcast_system_shortcuts(uint8_t *out, uint64_t out_len) {
+    @autoreleasepool {
+        CFArrayRef copied = NULL;
+        if (CopySymbolicHotKeys(&copied) != noErr || !copied) return 0;
+        uint64_t used = 0;
+        for (NSDictionary *entry in (NSArray *)CFBridgingRelease(copied)) {
+            if (![entry[(__bridge NSString *)kHISymbolicHotKeyEnabled] boolValue] || used + 6 > out_len) continue;
+            put_shortcut(out + used, [entry[(__bridge NSString *)kHISymbolicHotKeyCode] unsignedShortValue],
+                         [entry[(__bridge NSString *)kHISymbolicHotKeyModifiers] unsignedIntValue]);
+            used += 6;
+        }
+        return used;
+    }
+}
+
+// Whether the next keys are for a new shortcut.
+void bloodcast_record_keys(int32_t on) { recording = on != 0; }
+
+// The last recorded key, as a record of 6 bytes.
+void bloodcast_recorded_key(uint8_t *out, uint64_t out_len) { if (out_len >= 6) memcpy(out, recordedKey, 6); }
+
+static uint64_t put_text(NSString *text, uint8_t *out, uint64_t out_len) {
+    NSData *utf8 = [text dataUsingEncoding:NSUTF8StringEncoding];
+    if (utf8.length > out_len) return 0;
+    memcpy(out, utf8.bytes, utf8.length);
+    return utf8.length;
+}
+
+// What the key types on its own with the current keyboard layout, in capitals. Returns the length, or 0.
+uint64_t bloodcast_key_label(uint32_t key, uint8_t *out, uint64_t out_len) {
+    @autoreleasepool {
+        TISInputSourceRef source = TISCopyCurrentKeyboardLayoutInputSource();
+        if (!source) return 0;
+        CFDataRef layout = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData);
+        UInt32 dead = 0;
+        UniChar typed[8];
+        UniCharCount count = 0;
+        OSStatus status = !layout ? paramErr
+            : UCKeyTranslate((const UCKeyboardLayout *)CFDataGetBytePtr(layout), (UInt16)key, kUCKeyActionDisplay, 0,
+                             LMGetKbdType(), kUCKeyTranslateNoDeadKeysMask, &dead, 8, &count, typed);
+        CFRelease(source);
+        if (status != noErr || count == 0 || typed[0] <= ' ') return 0;
+        return put_text([NSString stringWithCharacters:typed length:count].uppercaseString, out, out_len);
+    }
+}
+
+static NSWindow *settings_window(void) {
+    for (NSWindow *window in NSApp.windows)
+        if ((window.styleMask & NSWindowStyleMaskTitled) && ![window isKindOfClass:[NSPanel class]]) return window;
+    return nil;
+}
+
+// Brings the settings window to the front, with its title showing.
+void bloodcast_raise_settings(void) {
+    @autoreleasepool {
+        NSWindow *window = settings_window();
+        window.titleVisibility = NSWindowTitleVisible;
+        window.collectionBehavior = NSWindowCollectionBehaviorMoveToActiveSpace | NSWindowCollectionBehaviorFullScreenNone;
+        if (window.miniaturized) [window deminiaturize:nil];
+        [NSApp activateIgnoringOtherApps:YES];
+        [window makeKeyAndOrderFront:nil];
+        [window orderFrontRegardless];  // macOS may not let a program in the background activate itself.
+    }
+}
+
+// Asks the user for a folder, starting in `start`. Reports 'f' if one was chosen.
+void bloodcast_choose_folder(const uint8_t *start, uint64_t start_len) {
+    @autoreleasepool {
+        NSWindow *window = settings_window();
+        if (!window || window.attachedSheet) return;
+        NSOpenPanel *panel = [NSOpenPanel openPanel];
+        panel.canChooseFiles = NO;
+        panel.canChooseDirectories = YES;
+        panel.message = @"Bloodcast will no longer find this folder or anything inside it.";
+        panel.prompt = @"Leave Out";
+        NSString *first = [[NSString alloc] initWithBytes:start length:start_len encoding:NSUTF8StringEncoding];
+        if (first) panel.directoryURL = [NSURL fileURLWithPath:first isDirectory:YES];
+        [panel beginSheetModalForWindow:window completionHandler:^(NSModalResponse answer) {
+            if (answer != NSModalResponseOK || !panel.URL.path) return;
+            char real[PATH_MAX];  // The panel shortens some paths, such as /private/tmp to /tmp.
+            NSString *path = realpath(panel.URL.fileSystemRepresentation, real) ? @(real) : panel.URL.path;
+            chosenFolder = path.precomposedStringWithCanonicalMapping;
+            report('f');
+        }];
+    }
+}
+
+uint64_t bloodcast_chosen_folder(uint8_t *out, uint64_t out_len) {
+    @autoreleasepool { return chosenFolder ? put_text(chosenFolder, out, out_len) : 0; }
+}
+
+// Whether macOS starts Bloodcast at login: 0 no, 1 yes, 2 the user has to allow it first, -1 this copy is not in an
+// Applications folder, -2 it is not an app.
+int32_t bloodcast_login_state(void) {
+    @autoreleasepool {
+        NSBundle *app = NSBundle.mainBundle;
+        if (!app.bundleIdentifier || ![app.bundlePath.pathExtension isEqualToString:@"app"]) return -2;
+        switch (SMAppService.mainAppService.status) {
+            case SMAppServiceStatusEnabled: return 1;
+            case SMAppServiceStatusRequiresApproval: return 2;
+            default: break;
+        }
+        NSString *own = [NSHomeDirectory() stringByAppendingPathComponent:@"Applications/"];
+        bool installed = [app.bundlePath hasPrefix:@"/Applications/"] || [app.bundlePath hasPrefix:[own stringByAppendingString:@"/"]];
+        return installed ? 0 : -1;
+    }
+}
+
+// Turns starting at login on or off. Writes what went wrong into `out` and returns its length, or 0.
+uint64_t bloodcast_set_login(int32_t on, uint8_t *out, uint64_t out_len) {
+    @autoreleasepool {
+        NSError *error = nil;
+        SMAppService *app = SMAppService.mainAppService;
+        if (on ? [app registerAndReturnError:&error] : [app unregisterAndReturnError:&error]) return 0;
+        // Waiting for approval is reported as an error too; `bloodcast_login_state` tells.
+        if (on && app.status == SMAppServiceStatusRequiresApproval) return 0;
+        return put_text(error.localizedDescription ?: @"macOS gave no reason.", out, out_len);
+    }
+}
+
+// Opens a page of System Settings: 0 keyboard, 1 files and folders, 2 pasting from other apps, 3 login items.
+void bloodcast_visit(int32_t place) {
+    @autoreleasepool {
+        if (place == 3) {
+            [SMAppService openSystemSettingsLoginItems];
+            return;
+        }
+        NSString *page = place == 0 ? @"com.apple.Keyboard-Settings.extension"
+            : place == 1 ? @"com.apple.settings.PrivacySecurity.extension?Privacy_FilesAndFolders"
+                         : @"com.apple.settings.PrivacySecurity.extension?Privacy_Pasteboard";
+        [NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:[@"x-apple.systempreferences:" stringByAppendingString:page]]];
+    }
 }
 
 int32_t bloodcast_is_dark(void) {
@@ -163,6 +402,8 @@ int64_t bloodcast_list_folder(const uint8_t *path, uint64_t path_len, uint8_t *o
 static NSMutableDictionary<NSString *, NSNumber *> *changedFolders;
 static NSCondition *folderChanged;
 static NSString *watchedRoot;
+// Set to end the wait without a change.
+static bool wakeWatcher;
 // Past this many it is quicker to look at everything.
 static const NSUInteger MOST_CHANGED_FOLDERS = 5000;
 
@@ -206,13 +447,22 @@ int32_t bloodcast_watch_start(const uint8_t *root, uint64_t root_len) {
     }
 }
 
-// Sleeps until folders have changed, then writes them into `out`: whether to look below it too (1 byte), the length
+// Makes `bloodcast_watch_next` return now, or as soon as it is called. Does nothing if nobody watches.
+void bloodcast_watch_wake(void) {
+    [folderChanged lock];
+    wakeWatcher = true;
+    [folderChanged signal];
+    [folderChanged unlock];
+}
+
+// Sleeps until folders have changed or `bloodcast_watch_wake` is called, then writes them into `out`: whether to look below it too (1 byte), the length
 // of the path (2), and the path. Returns the number of bytes. What does not fit is kept for the next call.
 uint64_t bloodcast_watch_next(uint8_t *out, uint64_t out_len) {
     @autoreleasepool {
         uint64_t used = 0;
         [folderChanged lock];
-        while (changedFolders.count == 0) [folderChanged wait];
+        while (changedFolders.count == 0 && !wakeWatcher) [folderChanged wait];
+        wakeWatcher = false;
         for (NSString *path in changedFolders.allKeys) {
             NSData *utf8 = [path dataUsingEncoding:NSUTF8StringEncoding];
             uint16_t length = (uint16_t)utf8.length;

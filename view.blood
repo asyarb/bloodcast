@@ -33,9 +33,9 @@ pub fn query_field() -> ui.Id { ui.key("panel").child("search").child("query") }
 
 /// Applies `msg`, and keeps the keyboard in the text field.
 pub fn update(mut s: bloodcast.model.State, move msg: bloodcast.model.Msg, mut cmds: ui.Cmds<bloodcast.model.Msg>) {
-    if msg is .Quit { cmds.quit() }
     let refocus = msg is .Press { .. } || msg is .KeepTyping
     s.update(move msg)
+    if s.quitting { cmds.quit() }
     if refocus || s.phase is .Opening { cmds.focus(query_field()) }
 }
 
@@ -88,6 +88,7 @@ fn keys(mut v: ui.View<bloodcast.model.Msg>, s: bloodcast.model.State) {
         v.key(.Backspace, ui.Mods { cmd: true }, .Delete)
         v.key(.Backspace, ui.Mods { cmd: true, shift: true }, .ShowOptions)
     }
+    v.key(.Char { ch: ',' }, ui.Mods { cmd: true }, .Setup { msg: .Show })
     v.key(.Escape, plain, .Dismiss)
     v.key(.Up, plain, .Up)
     v.key(.Down, plain, .Down)
@@ -175,6 +176,8 @@ fn picture(mut v: ui.View<bloodcast.model.Msg>, item: bloodcast.model.Item, p: P
         .Emoji => v.icon("icon", item.path, size, ui.IconSpec { kind: .Emoji, tint: native })
         .Web => symbol(mut v, "magnifyingglass", p)
         .Clipboard => symbol(mut v, "doc.on.clipboard", p)
+        .Settings => symbol(mut v, "gearshape", p)
+        .Quit => symbol(mut v, "power", p)
         .Clip => symbol(mut v, if bloodcast.clipboard.is_link(item.name) { "link" } else { "text.alignleft" }, p)
         .Choice => {}
         .Symbol => {

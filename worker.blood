@@ -9,6 +9,8 @@ pub enum Job {
     /// Reads the saved history, if a pick has not done so already.
     LoadHistory
     Perform { action: bloodcast.model.Action, item: bloodcast.model.Item, query: str }
+    /// Deletes the history, in memory and on the disk.
+    Forget
     /// Saves a pick that the main loop has carried out, and learned from, itself.
     Save { pick: bloodcast.history.Pick }
 }
@@ -23,8 +25,10 @@ pub enum Outcome {
     History { history: bloodcast.history.History }
     /// An action worked, and the pick is already saved.
     Picked { pick: bloodcast.history.Pick }
-    /// The user's settings, and how many clipboard items are saved. Sent once, at launch.
-    Settings { settings: bloodcast.settings.Settings, saved: u64 }
+    /// How many clipboard items are saved. Sent once, at launch.
+    Saved { count: u64 }
+    /// The folders that macOS or their permissions keep Bloodcast out of. Sent after each full look at the disk.
+    Refused { names: Vec<str> }
     /// The saved clipboard items. Sent after each `Chore.Load`.
     Clips { clips: bloodcast.clipboard.Clips }
     /// Something was copied in another app. `at` is in milliseconds since 1970.
@@ -73,6 +77,10 @@ pub fn run(
                     }
                 }
             }
+            .Forget => {
+                let gone = store.with { mut s => forget(mut s) }
+                if gone { .None } else { .Some(.Failed { message: "Could not delete the usage history from the disk." }) }
+            }
             .Save { pick } => {
                 store.with { mut s => remember(mut s, pick, results, wake) }
                 .None
@@ -111,6 +119,12 @@ priv fn remember(
     s.history = .Some(h)
 }
 
+/// `false` if the disk still has some of it.
+priv fn forget(mut s: Store) -> bool needs { std.sys.Fs } {
+    s.history = .Some(bloodcast.history.History {})
+    bloodcast.history.delete(s.dir)
+}
+
 /// Scans for apps now, and again whenever the app folders change. Sleeps in between and never returns
 /// while watching works.
 pub fn watch_apps(
@@ -143,6 +157,11 @@ pub fn watch_apps(
     }
 }
 
+/// What the file index has to leave out from now on. Set by the main loop, which then calls `watch_wake`.
+pub struct Wishes { pub rules: Option<bloodcast.files.Rules> = .None }
+
+fn Wishes.take(mut w: Wishes) -> Option<bloodcast.files.Rules> { std.mem.replace(mut w.rules, .None) }
+
 /// Keeps the file index up to date: the saved one first, then a full look at the disk, then whatever changes. Sleeps
 /// in between, and never returns while watching works.
 ///
@@ -153,9 +172,10 @@ pub fn watch_files(
     wake: std.os.Fd,
     home: str,
     dir: str,
+    wishes: std.sync.Mutex<Wishes>,
 ) needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.os.Libc, std.tasks.Tasks, bloodcast.mac.Disk } {
     let root = std.sys.Fs.resolve(home) catch { std.sys.IoError { .. } => return }
-    let rules = bloodcast.files.Rules.standard()
+    let rules = wishes.with { mut w => w.take() } ?? bloodcast.files.Rules.standard()
     // Watching starts before scanning, so no change can fall in between.
     let watching = bloodcast.mac.Disk.watch_start(root) == 1
     let ix = bloodcast.index.Index.empty()
@@ -171,6 +191,7 @@ pub fn watch_files(
             if !deliver(results, wake, .FilesChanged { change: bloodcast.files.sync(mut ix, [folder], rules) }) { return }
         }
     }
+    if !deliver(results, wake, .Refused { names: bloodcast.files.refused(root, rules) }) { return }
     save_files(ix, dir, rules)
     let saved_at = std.sys.Clock.now()
     let unsaved = false
@@ -179,6 +200,16 @@ pub fn watch_files(
         let len = bloodcast.mac.Disk.watch_next(mut records.slice_mut(0, 65536))
         let started = std.sys.Clock.now()
         let changed = bloodcast.files.read_changed(records.view_of()[..len])
+        if (wishes.with { mut w => w.take() }) is .Some(wanted) {
+            rules = wanted
+            ix = bloodcast.files.scan(root, rules, [])
+            if !deliver(results, wake, .Files { index: ix.clone() }) { return }
+            if !deliver(results, wake, .Refused { names: bloodcast.files.refused(root, rules) }) { return }
+            save_files(ix, dir, rules)
+            saved_at = std.sys.Clock.now()
+            unsaved = false
+            continue
+        }
         if (changed.any { c => c.below && c.path == root }) {
             // Too much happened to keep track of.
             ix = bloodcast.files.scan(root, rules, [])
@@ -221,7 +252,7 @@ fn save_files(ix: bloodcast.index.Index, dir: str, rules: bloodcast.files.Rules)
     }
 }
 
-/// The installed apps under the names Finder shows, and Bloodcast's own clipboard history, sorted.
+/// The installed apps under the names Finder shows, and Bloodcast's own commands, sorted.
 fn scan_apps(home: str) -> Outcome needs { std.sys.Fs, bloodcast.mac.Names } {
     let items = bloodcast.apps.scan(home)
     for item in mut items {
@@ -232,6 +263,8 @@ fn scan_apps(home: str) -> Outcome needs { std.sys.Fs, bloodcast.mac.Names } {
     }
     bloodcast.apps.separate_twins(mut items)
     items.push(bloodcast.model.clipboard_item())
+    items.push(bloodcast.model.settings_item())
+    items.push(bloodcast.model.quit_item())
     bloodcast.apps.sort(mut items)
     .Apps { items }
 }

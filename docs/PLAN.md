@@ -95,7 +95,10 @@ One small Objective-C shim, `shim_mac.m`, covers what Blood does not offer:
 | `web.blood` | Search engine URL templates and query encoding |
 | `actions.blood` | Open, reveal, search the web. Copying is in `main.blood`, because it needs the window |
 | `settings.blood` | Settings data; load and save |
+| `keys.blood` | Global shortcuts: which make sense, how they are written, and which macOS uses itself |
+| `setup.blood` | What the controls of the settings window do, and what it tells the user |
 | `view.blood`, `settings_view.blood` | Drawing |
+| `build-app.sh` | Builds `build/Bloodcast.app` |
 
 Search, ranking, usage history, clipboard rules and URL building do no I/O, so they can be tested without a window.
 
@@ -111,7 +114,7 @@ Search, ranking, usage history, clipboard rules and URL building do no I/O, so t
   758 symbols (arrows, maths, currency, punctuation, Greek, keyboard symbols). `laugh` finds 😂 and `celebrate` finds 🎉.
   [Left out](../emoji/README.md#what-is-left-out): skin tones, and what this macOS cannot draw.
 - **Web:** always the last row, `Search Google for "..."`. It becomes the first row when nothing matches. The engines are
-  data in `web.blood`: Google, DuckDuckGo and Kagi. Very long queries are cut to what a search engine accepts.
+  data in `web.blood`: Google, DuckDuckGo and Kagi, or an address of your own with `{query}` or `%s` in it. Very long queries are cut to what a search engine accepts.
 
 #### When emoji appear
 
@@ -131,7 +134,7 @@ Search, ranking, usage history, clipboard rules and URL building do no I/O, so t
 
 #### What the file index leaves out
 
-The rules are plain data (`files.Rules`), so the settings of milestone 6 can add to them. Changing them rebuilds the
+The rules are plain data (`files.Rules`), and the folders chosen in the settings are added to them. Changing them rebuilds the
 saved index.
 
 - `~/Library`, and hidden files and folders.
@@ -231,18 +234,35 @@ Rules the tests must hold:
 
 | Key | Action |
 |---|---|
-| Cmd+Space | Show or hide |
+| Cmd+Space | Show or hide. Option+Space while macOS uses Cmd+Space. Can be changed |
 | Up / Down | Move the selection |
 | Enter, or a click | Open, copy or search |
 | Cmd+Enter | Reveal in Finder (files, folders, apps). Does nothing for emoji and the web |
 | Esc | Clear the text, then hide. On the page for clearing the clipboard history, go back |
-| Cmd+Shift+V | Show or hide the clipboard history. Only while it is on |
+| Cmd+Shift+V | Show or hide the clipboard history. Only while it is on. Can be changed or turned off |
 | Cmd+Backspace | In the clipboard history, delete the selected item. Elsewhere, delete what is typed |
 | Cmd+Shift+Backspace | In the clipboard history, choose between deleting everything and turning it off |
 | Cmd+, | Settings |
+| Cmd+Q | Quit |
+| Tab, Space, Enter | In the settings: move, and press what is selected. Esc or Cmd+W closes the window |
 
 Clicking elsewhere hides the panel. The query is cleared each time it opens. If something cannot be
 opened or copied, the panel comes back and says so.
+
+### Settings and shortcuts
+
+Typing `settings`, Cmd+comma, and opening the app again all open the settings window. Every change applies at once.
+Without a menu bar icon, typing `quit` is how to quit, besides Cmd+Q and a button in the window.
+
+- **Cmd+Space:** Bloodcast reads which shortcuts macOS uses itself, and never changes them. While Cmd+Space is one of them,
+  Option+Space works instead, and the window shows how to free it. Bloodcast looks again when it starts, when its settings
+  window opens or gets the keyboard, once a second while that window is open and waiting, and when you leave System Settings.
+- **Recording a shortcut** refuses keys without Cmd, Ctrl or Option (except F1 to F20), Option with a character, Cmd alone
+  with anything but Space, what macOS uses, and what Bloodcast uses already. It cannot see what other apps claim.
+- **There is always a way in.** A shortcut that macOS refuses gives way to the one before, then to Option+Space. If even
+  that is refused, the settings window opens and says so.
+- **One copy at a time** uses a data folder. Another one shows the settings of the first and ends.
+- **Open at login** is kept by macOS, not in the settings file, so the window always shows what macOS says.
 
 ### Data and privacy
 
@@ -264,7 +284,7 @@ as you could read it, and backups such as Time Machine include it. Each item is 
 item: it is renamed to end in `.damaged` and goes when it is too old or everything is cleared. Copied text never appears
 in messages, logs or the usage history.
 
-Settings are `settings.json`, for now only whether the clipboard history is on. A damaged file is kept as
+Settings are `settings.json`. What an older file lacks gets its standard value. A damaged file is kept as
 `settings.damaged.json`, and the settings go back to the standard ones, so the clipboard history is then off.
 
 ## Speed targets
@@ -272,12 +292,12 @@ Settings are `settings.json`, for now only whether the clipboard history is on. 
 Measured on this M2. The two opening times were [measured differently](PLATFORM.md#milestone-1-measurements),
 so do not compare them.
 
-| Measure | Target | Milestone 0, empty panel | Milestone 1, 101 apps | Milestone 2, full history | Milestone 3, 120,000 files | Milestone 4, emoji and web | Milestone 5, clipboard history |
-|---|---|---|---|---|---|---|---|
-| Shortcut to visible panel | under 50 ms | median 12 ms, worst 43 ms | median 8 ms, worst 46 ms | median 16 to 21 ms, first after launch 45 to 57 ms; [milestone 1 now measures the same](PLATFORM.md#milestone-2-measurements) | median 18 ms, first after launch 30 to 57 ms, [same as before](PLATFORM.md#milestone-3-measurements) | median 9 to 14 ms, first after launch 40 to 62 ms | median 8 to 9 ms, up to 23 ms between the two lists; first after launch 39 to 55 ms |
-| Keystroke to ranked results, all sources | under 8 ms | not measured | median 0.3 ms, worst 8.7 ms | median 0.3 ms, worst 8.3 ms | median 0.4 ms for one letter, 1.5 ms for two, 1.0 ms for more; worst 2.7 ms, but 8 to 9.6 ms for the first key after launch | [measured differently](PLATFORM.md#milestone-4-measurements): median 2 ms, first key 6 to 9 ms, up to 15 ms when new emoji are drawn | the same; 0.6 to 2.4 ms in a full clipboard history |
-| CPU while hidden | about 0%, including the clipboard check | 0.03%, no clipboard check yet | 0.01%, no clipboard check yet | 0.01%, no clipboard check yet | 0.014%, no clipboard check yet | 0.010 to 0.014%, no clipboard check yet | 0.010% with the clipboard check, 0.007% without |
-| Memory with the full index | under 150 MB | 26 MB before any index | 25 MB fresh, 37 MB after use, no file index yet | 27 MB fresh; 44 MB fresh and 56 MB after use with a full history; no file index yet | 50 to 78 MB, peak 87 MB | 66 MB, peak 84 MB; with 500 clips of 100 KB each 142 to 147 MB, [peak 160 to 167 MB](PLATFORM.md#milestone-5-measurements) |
+| Measure | Target | Milestone 0, empty panel | Milestone 1, 101 apps | Milestone 2, full history | Milestone 3, 120,000 files | Milestone 4, emoji and web | Milestone 5, clipboard history | Milestone 6, as an app, [on battery](PLATFORM.md#milestone-6-measurements) |
+|---|---|---|---|---|---|---|---|---|
+| Shortcut to visible panel | under 50 ms | median 12 ms, worst 43 ms | median 8 ms, worst 46 ms | median 16 to 21 ms, first after launch 45 to 57 ms; [milestone 1 now measures the same](PLATFORM.md#milestone-2-measurements) | median 18 ms, first after launch 30 to 57 ms, [same as before](PLATFORM.md#milestone-3-measurements) | median 9 to 14 ms, first after launch 40 to 62 ms | median 8 to 9 ms, up to 23 ms between the two lists; first after launch 39 to 55 ms | median 25 to 28 ms, first after launch 58 to 78 ms: **over the target**. Milestone 5 on the same evening: 17 to 27 and 66 to 83 ms |
+| Keystroke to ranked results, all sources | under 8 ms | not measured | median 0.3 ms, worst 8.7 ms | median 0.3 ms, worst 8.3 ms | median 0.4 ms for one letter, 1.5 ms for two, 1.0 ms for more; worst 2.7 ms, but 8 to 9.6 ms for the first key after launch | [measured differently](PLATFORM.md#milestone-4-measurements): median 2 ms, first key 6 to 9 ms, up to 15 ms when new emoji are drawn | the same; 0.6 to 2.4 ms in a full clipboard history | median 5 to 6 ms, first key 23 to 26 ms, others up to 13 ms. Milestone 5 on the same evening: the same |
+| CPU while hidden | about 0%, including the clipboard check | 0.03%, no clipboard check yet | 0.01%, no clipboard check yet | 0.01%, no clipboard check yet | 0.014%, no clipboard check yet | 0.010 to 0.014%, no clipboard check yet | 0.010% with the clipboard check, 0.007% without | 0.03 to 0.08%, also after the settings window was closed; milestone 5 the same evening: 0.06% |
+| Memory with the full index | under 150 MB | 26 MB before any index | 25 MB fresh, 37 MB after use, no file index yet | 27 MB fresh; 44 MB fresh and 56 MB after use with a full history; no file index yet | 50 to 78 MB, peak 87 MB | 66 MB, peak 84 MB; with 500 clips of 100 KB each 142 to 147 MB, [peak 160 to 167 MB](PLATFORM.md#milestone-5-measurements) | 70 MB, 94 to 99 MB after heavy use, peak 118 MB |
 
 ## Milestones
 
@@ -336,6 +356,10 @@ manager and macOS's own prompt [need a person](PLATFORM.md#still-to-check-by-han
 first-run check that Cmd+Space is free (claiming it succeeds even when another app has it), switch from Option+Space to Cmd+Space.
 Done when it has replaced Spotlight's shortcut and starts at login.
 
+Status: built, but not done until you have freed Cmd+Space and turned on **Open at login**; only you may do either. The rest
+was [seen in the running app](PLATFORM.md#milestone-6-measurements), with input sent from inside a test build and macOS's
+answers about shortcuts and login simulated. The real ones [need a person](PLATFORM.md#still-to-check-by-hand).
+
 Learning comes before files because it shapes the item model, and it is what makes daily use pleasant.
 
 ## Risks
@@ -344,11 +368,11 @@ Learning comes before files because it shapes the item model, and it is what mak
 |---|---|
 | **Blood is pre-alpha**, and updates may break the code | The compiler is pinned in `package.blood`; update deliberately |
 | **The Dock icon returns**, because the shim relies on creating the app object before `ui` does | Repeat the launch check in PLATFORM.md after each Blood update |
-| **A second window raises idle CPU**, because `ui.app.Runner` then wakes every 16 ms | Measure at milestone 6; open the settings window only while in use |
-| **Cmd+Space belongs to Spotlight** on this Mac today | You turn it off in System Settings > Keyboard > Keyboard Shortcuts > Spotlight at milestone 6; Option+Space until then |
-| **macOS asks for access** to Desktop, Documents and Downloads, and may ask again after each rebuild, since this Mac has no code-signing identity | Not needed yet: started from a terminal, no rebuilt copy was refused. Look again at milestone 6, when the app starts by itself. Refused folders are skipped |
+| **A second window raises idle CPU**, because `ui.app.Runner` then wakes every 16 ms | Settled at milestone 6: the second window exists only while it is open. It then takes about 3% of a core, and nothing extra once closed |
+| **Cmd+Space belongs to Spotlight** on this Mac today | You turn it off in System Settings > Keyboard > Keyboard Shortcuts > Spotlight; Option+Space until then, and Bloodcast switches by itself |
+| **macOS asks for access** to Desktop, Documents and Downloads, and may ask again after each rebuild, since this Mac has no code-signing identity | Refused folders are skipped, and the app says so once and in its settings. Signing with a [Developer ID](PLATFORM.md#signing) should stop the repeated questions |
 | **Clipboard permission is refused, or macOS keeps asking** | Settled at milestone 5: the state is checked before reading, nothing is read while macOS refuses or would ask every time, and the list shows how to fix it. A later macOS may start asking by default |
-| **Cmd+Shift+V already pastes without formatting** in some apps, and a global shortcut would override it | It is claimed only while the clipboard history is on, and typing `clipboard` works without it. Milestone 6 can make it changeable, if you want to keep it |
+| **Cmd+Shift+V already pastes without formatting** in some apps, and a global shortcut would override it | It is claimed only while the clipboard history is on, and typing `clipboard` works without it. The settings can change it or turn it off |
 | **Matching every name per keystroke is too slow** | Settled at milestone 3: a letter mask per name skips most of them, so one core takes at most 3.5 ms for 200,000 entries. Run `blood bench` after changing the search |
 
 ## Testing

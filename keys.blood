@@ -1,0 +1,108 @@
+/// Keyboard shortcuts that work in every app: what they are, which ones make sense, and which one is in use. No I/O.
+namespace bloodcast.keys
+
+/// A key with modifiers. `key` is the key's place on the keyboard, as macOS numbers them (`kVK_` in Carbon).
+@derive(Eq, Show, std.Json)
+pub struct Shortcut {
+    pub key: u32
+    pub cmd: bool = false
+    pub shift: bool = false
+    pub opt: bool = false
+    pub ctrl: bool = false
+    /// What is printed on the key, for showing the shortcut.
+    pub name: str
+}
+
+/// Another program can hold the same shortcut under another name of the key, so names do not count.
+pub fn Shortcut.is_same(a: Shortcut, b: Shortcut) -> bool {
+    a.key == b.key && a.cmd == b.cmd && a.shift == b.shift && a.opt == b.opt && a.ctrl == b.ctrl
+}
+
+pub const SPACE: u32 = 49
+pub const ESCAPE: u32 = 53
+const V: u32 = 9
+
+pub fn cmd_space() -> Shortcut { Shortcut { key: SPACE, cmd: true, name: "Space" } }
+
+/// Opens Bloodcast whenever the chosen shortcut cannot.
+pub fn option_space() -> Shortcut { Shortcut { key: SPACE, opt: true, name: "Space" } }
+
+pub fn cmd_shift_v() -> Shortcut { Shortcut { key: V, cmd: true, shift: true, name: "V" } }
+
+/// As macOS writes shortcuts in menus.
+pub fn Shortcut.show_keys(s: Shortcut) -> str {
+    let out = ""
+    if s.ctrl { out.push("⌃") }
+    if s.opt { out.push("⌥") }
+    if s.shift { out.push("⇧") }
+    if s.cmd { out.push("⌘") }
+    out.push(s.name)
+    out
+}
+
+/// F1 to F20.
+const F_KEYS: [u32; 20] = [122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111, 105, 107, 113, 106, 64, 79, 80, 90]
+/// The names of keys that do not type a character. The rest depend on the keyboard layout, so macOS is asked.
+pub fn key_name(key: u32) -> Option<str> {
+    for i in 0..F_KEYS.len() { if F_KEYS[i] == key { return .Some("F${i + 1}") } }
+    let name = match key {
+        49 => "Space"
+        36 => "↩"
+        76 => "⌤"
+        48 => "⇥"
+        51 => "⌫"
+        117 => "⌦"
+        53 => "⎋"
+        123 => "←"
+        124 => "→"
+        125 => "↓"
+        126 => "↑"
+        115 => "↖"
+        119 => "↘"
+        116 => "⇞"
+        121 => "⇟"
+        _ => return .None
+    }
+    .Some(name)
+}
+
+fn is_f_key(key: u32) -> bool { F_KEYS[..].any { k => k == key } }
+
+/// Why `s` should not be used, or `""`. A shortcut takes its keys away from every other app.
+pub fn Shortcut.problem(s: Shortcut) -> str {
+    if is_f_key(s.key) { return "" }
+    if !s.cmd && !s.ctrl && !s.opt { return "Hold ⌘, ⌃ or ⌥ as well, or you could no longer type this key." }
+    if s.key == SPACE { return "" }
+    if s.opt && !s.cmd && !s.ctrl { return "${s.show_keys()} types a character or moves the cursor. Add ⌘ or ⌃." }
+    if s.cmd && !s.ctrl && !s.opt && !s.shift { return "${s.show_keys()} belongs to the app in front. Add ⇧, ⌥ or ⌃." }
+    ""
+}
+
+/// The shortcuts macOS itself has turned on, from the records of `bloodcast.mac.Shim.system_shortcuts`: the key (2 bytes)
+/// and the modifiers (4), as Carbon numbers them.
+pub fn read_system(records: [u8]) -> Vec<Shortcut> {
+    let out: Vec<Shortcut> = []
+    loop (at: u64 = 0) {
+        if at + 6 > records.len() { return out }
+        let key = std.bytes.load_u16_le(records, at).to_u32()
+        let mods = std.bytes.load_u32_le(records, at + 2)
+        // Function and arrow keys always carry the mark of the Fn key. With another key it means that Fn is held.
+        let fn_held = mods & FN != 0 && key_name(key) is .None
+        if key != NO_KEY && !fn_held {
+            out.push(Shortcut {
+                key
+                cmd: mods & 0x100 != 0
+                shift: mods & 0x200 != 0
+                opt: mods & 0x800 != 0
+                ctrl: mods & 0x1000 != 0
+                name: key_name(key) ?? ""
+            })
+        }
+        continue(at + 6)
+    }
+}
+
+const FN: u32 = 0x20000
+const NO_KEY: u32 = 0xffff
+
+pub fn is_among(s: Shortcut, list: [Shortcut]) -> bool { list.any { t => t.is_same(s) } }

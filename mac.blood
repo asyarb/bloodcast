@@ -12,6 +12,45 @@ pub extern service Shim {
     /// Does the slow part of the first key press ahead of time.
     fn prepare_typing() = "bloodcast_prepare_typing"
 
+    /// `1` if no other copy uses the data folder `dir`. Otherwise asks that copy to show itself, and returns `0`.
+    fn be_the_only_copy(dir: [u8]) -> i32 = "bloodcast_be_the_only_copy"
+
+    /// Writes a byte to `fd` whenever something happens that the main loop has to know; `shim_mac.m` lists them. Call once
+    /// a window is open.
+    fn report_to(fd: i32) = "bloodcast_report_to"
+
+    /// Writes the shortcuts that macOS uses itself into `out`, for `bloodcast.keys.read_system`, and returns the number of
+    /// bytes. Takes about 10 ms, and 60 the first time.
+    fn system_shortcuts(mut out: [u8]) -> u64 = "bloodcast_system_shortcuts"
+
+    /// While on, every key goes to `recorded_key` and nowhere else.
+    fn record_keys(on: i32) = "bloodcast_record_keys"
+
+    /// Writes the last recorded key into `out`, in the same form as `system_shortcuts`.
+    fn recorded_key(mut out: [u8]) = "bloodcast_recorded_key"
+
+    /// Writes what is printed on `key` into `out` and returns its length, or `0` if it types nothing.
+    fn key_label(key: u32, mut out: [u8]) -> u64 = "bloodcast_key_label"
+
+    /// Brings the settings window to the front.
+    fn raise_settings() = "bloodcast_raise_settings"
+
+    /// Lets the user choose a folder, starting in `start`.
+    fn choose_folder(start: [u8]) = "bloodcast_choose_folder"
+
+    /// Writes the path of the chosen folder into `out` and returns its length.
+    fn chosen_folder(mut out: [u8]) -> u64 = "bloodcast_chosen_folder"
+
+    /// Whether macOS starts Bloodcast at login: `0` no, `1` yes, `2` not until the user allows it, `-1` this copy is not in
+    /// an Applications folder, `-2` it is not an app.
+    fn login_state() -> i32 = "bloodcast_login_state"
+
+    /// Turns that on or off. Writes what went wrong into `out` and returns its length, or `0`.
+    fn set_login(on: i32, mut out: [u8]) -> u64 = "bloodcast_set_login"
+
+    /// Opens a page of System Settings: `0` keyboard, `1` files and folders, `2` paste from other apps, `3` login items.
+    fn visit(place: i32) = "bloodcast_visit"
+
     /// `1` if macOS is set to its dark appearance now.
     fn is_dark() -> i32 = "bloodcast_is_dark"
 }
@@ -34,6 +73,9 @@ pub shareable extern service Disk {
 
     /// Sleeps until folders have changed, writes them into `out`, and returns the number of bytes. For one thread.
     fn watch_next(mut out: [u8]) -> u64 = "bloodcast_watch_next"
+
+    /// Makes `watch_next` return without a change.
+    fn watch_wake() = "bloodcast_watch_wake"
 }
 
 /// The clipboard of macOS. `count` is safe on any thread; the rest is for the one thread that watches the clipboard.
