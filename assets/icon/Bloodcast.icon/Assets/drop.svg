@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  
+  <defs>
+    <linearGradient id="hot" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FF6A7A" /><stop offset="1" stop-color="#DC1F3A" /></linearGradient>
+    </defs>
+  <g id="drop"><path fill="url(#hot)" d="M660 582C673 582 681 592 690 606C721 657 762 708 762 768A102 102 0 0 1 558 768C558 708 599 657 630 606C639 592 647 582 660 582Z" /></g>
+  </svg>

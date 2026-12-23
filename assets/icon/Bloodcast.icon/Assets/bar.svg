@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  
+  <defs>
+    <linearGradient id="gel" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FF4258" /><stop offset="0.55" stop-color="#DC1F3A" /><stop offset="1" stop-color="#A3122A" /></linearGradient>
+    </defs>
+  <g id="bar"><path fill="url(#gel)" d="M272 196H752A156 156 0 0 1 752 508C712 508 700 542 660 542C620 542 608 508 568 508H272A156 156 0 0 1 272 196Z" /></g>
+  </svg>
