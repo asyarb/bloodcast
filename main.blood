@@ -87,7 +87,8 @@ fn run_ui(
     0
 }
 
-/// Claims the shortcut. `false` if another app already has the shortcut.
+/// Claims the shortcut. `false` if macOS refuses. It does not refuse just because another app has claimed
+/// the same one: then both respond.
 fn claim_shortcut(mut r: ui.app.Runner<Win, bloodcast.model.Msg>) -> bool needs { ui.WindowHost } {
     let ok = false
     let _ = r.with_window(.Panel) { mut w =>

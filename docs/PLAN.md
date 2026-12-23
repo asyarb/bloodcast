@@ -208,7 +208,7 @@ Done when copies from other apps appear, marked passwords do not, the limits hol
 about 0%.
 
 **6. Settings and daily use.** Settings window, `Bloodcast.app` bundle with an icon, launch at login,
-first-run check that Cmd+Space is free, switch from Option+Space to Cmd+Space.
+first-run check that Cmd+Space is free (claiming it succeeds even when another app has it), switch from Option+Space to Cmd+Space.
 Done when it has replaced Spotlight's shortcut and starts at login.
 
 Learning comes before files because it shapes the item model, and it is what makes daily use pleasant.

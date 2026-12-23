@@ -60,6 +60,8 @@ failed wake-up. The final build was launched again for the Dock check only.
 
 - The shortcut reaches the app as a key binding in the view: `v.key(.Hotkey { id }, ...)`. It works while
   the panel is hidden.
+- macOS lets two programs claim the same shortcut: a second copy of Bloodcast started normally while the
+  first held Option+Space. A successful claim does not prove the shortcut is free.
 - Losing the keyboard arrives through `Shell.on_change`. The panel hides on it.
 - `Runner` callbacks cannot reach the `ui.Window`, so the display is chosen between turns: the state goes
   Hidden, Opening, Open.
