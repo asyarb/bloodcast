@@ -1,30 +1,36 @@
 #!/usr/bin/env python3
 """Writes emoji_table.blood: every emoji and symbol Bloodcast offers, with its name and search words.
 
-Run it again after a macOS update, which may add emoji:
+    python3 emoji/generate.py FOLDER
 
-    python3 emoji/generate.py
-
-Names come from the Unicode Character Database inside Python, country names from the time zone database in macOS.
-Characters this Mac cannot draw are left out, so run it on the macOS version the app is for. See README.md.
+FOLDER holds the files listed in SOURCES, from the addresses in README.md. Names of symbols come from the Unicode
+Character Database inside Python. Characters this Mac cannot draw are left out, so run it on the macOS version the app
+is for.
 """
 import ctypes
+import hashlib
+import json
 import pathlib
+import re
+import sys
 import unicodedata
 from ctypes import c_bool, c_char_p, c_double, c_long, c_uint16, c_uint32, c_void_p
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-COUNTRIES = pathlib.Path("/usr/share/zoneinfo/iso3166.tab")
 EMOJI_STYLE = "\ufe0f"
+JOINER = "\u200d"
+SKIN_TONES = {chr(code) for code in range(0x1F3FB, 0x1F400)}
 
-# Blocks that hold emoji, in the order they are listed: faces first, as people expect.
-EMOJI_BLOCKS = [
-    (0x1F600, 0x1F64F), (0x1F900, 0x1F9FF), (0x1FA70, 0x1FAFF), (0x1F300, 0x1F5FF), (0x1F680, 0x1F6FF),
-    (0x1F7E0, 0x1F7FF), (0x2600, 0x27BF), (0x2B00, 0x2BFF), (0x2300, 0x24FF), (0x25A0, 0x25FF), (0x2190, 0x21FF),
-    (0x2900, 0x297F), (0x1F000, 0x1F2FF), (0x3000, 0x33FF), (0x2000, 0x218F), (0xA9, 0xAE),
-]
-# Parts of other emoji rather than emoji: the letters of flags, skin tones and hair.
-EMOJI_PARTS = {*range(0x1F1E6, 0x1F200), *range(0x1F3FB, 0x1F400), *range(0x1F9B0, 0x1F9B4)}
+# The files the table is made from, with their SHA-256. Change these together with README.md.
+SOURCES = {
+    "emoji-test.txt": "8f3735cda1f92a779d78af67cf86066bb1f07143dc22f2ac29394d9bc57ab21a",
+    "annotations.json": "6b6b6e0e5f211bc31cf3fa39f385d80dea6cd19ee19bbc6db9071fce3ae5d360",
+    "annotationsDerived.json": "7aad034f689cb6553f8d7366bfee8c4ea2818c7776907bc5118aab575223dea3",
+}
+
+# Everyday emoji, put first by hand because equally good matches keep the order of the table. Without this, "laugh" would
+# bring up three grinning faces before 😂. The rest follow in Unicode's order.
+FIRST = ["😊", "😂", "❤️", "👍", "😭", "🙏", "😍", "🎉", "🔥"]
 
 SYMBOL_BLOCKS = [
     (0x2190, 0x21FF),  # arrows
@@ -77,7 +83,6 @@ EXTRA = {
     "✓": "tick done", "✔": "tick done", "✗": "cross wrong", "✘": "cross wrong", "½": "half", "¼": "quarter",
     "²": "squared", "³": "cubed", "µ": "mu micro", "Ω": "omega", "℃": "celsius", "℉": "fahrenheit", "€": "eur",
     "£": "gbp", "¥": "jpy yuan", "₹": "inr", "₽": "rub", "₩": "krw", "₿": "btc", "∞": "forever",
-    "❤️": "red love",
 }
 
 
@@ -144,9 +149,11 @@ class Drawing:
         return found
 
     def as_emoji(self, text):
-        """An emoji this Mac does not know falls apart into several glyphs, or an empty one."""
+        """An emoji this Mac does not know falls apart into its joined parts, or is an empty glyph. Couples are drawn as
+        two halves, which is still fewer than their parts."""
         found = [g for g in self.glyphs(text, self.emoji_font) if g[1] != 0xFFFF]
-        return len(found) == 1 and found[0][0].startswith("AppleColorEmoji") and found[0][1] != 0
+        most = max(1, text.count(JOINER))
+        return 0 < len(found) <= most and all(name.startswith("AppleColorEmoji") and glyph for name, glyph in found)
 
     def as_text(self, text):
         found = self.glyphs(text, self.text_font)
@@ -158,56 +165,77 @@ def plain(name):
     return name.lower().replace("greek", "Greek")
 
 
-def emoji(drawing):
-    for first, last in EMOJI_BLOCKS:
-        for code in range(first, last + 1):
-            char = chr(code)
-            if code in EMOJI_PARTS or unicodedata.category(char)[0] not in "SPL":
-                continue
-            # Wide characters are emoji by themselves; others are drawn as text unless told otherwise.
-            by_itself = unicodedata.east_asian_width(char) == "W" and char not in "〰〽㊗㊙🈂🈷"
-            text = char if by_itself else char + EMOJI_STYLE
-            if drawing.as_emoji(text):
-                yield text, plain(unicodedata.name(char)), EXTRA.get(text, "")
-    for digit in "0123456789*#":
-        yield digit + EMOJI_STYLE + "\u20e3", f"keycap {digit}", plain(unicodedata.name(digit)).replace("digit ", "")
-    countries = [line.split("\t") for line in COUNTRIES.read_text().splitlines() if line and line[0] != "#"]
-    for code, name in countries + [["EU", "European Union"], ["UN", "United Nations"]]:
-        flag = "".join(chr(0x1F1E6 + ord(letter) - ord("A")) for letter in code)
-        if drawing.as_emoji(flag):
-            unaccented = "".join(c for c in unicodedata.normalize("NFD", name) if ord(c) < 128)
-            yield flag, f"flag: {name}", code.lower() if name == unaccented else f"{code.lower()} {unaccented}"
+def read(folder, name):
+    data = (folder / name).read_bytes()
+    if hashlib.sha256(data).hexdigest() != SOURCES[name]:
+        sys.exit(f"{name} is not the version listed in SOURCES")
+    return data.decode()
 
 
-def symbols(drawing, taken):
+def keywords(folder):
+    """Unicode's English name and search words for each character, without its emoji style mark."""
+    found = {}
+    for file, key in [("annotations.json", "annotations"), ("annotationsDerived.json", "annotationsDerived")]:
+        for text, entry in json.loads(read(folder, file))[key]["annotations"].items():
+            found[text.replace(EMOJI_STYLE, "")] = [*entry.get("default", []), *entry.get("tts", [])]
+    return found
+
+
+def emoji(folder, drawing, known):
+    for line in read(folder, "emoji-test.txt").splitlines():
+        # Such as: 1F600 ; fully-qualified # 😀 E1.0 grinning face
+        if "; fully-qualified" not in line:
+            continue
+        codes, _, comment = line.partition(";")
+        text = "".join(chr(int(code, 16)) for code in codes.split())
+        if SKIN_TONES & set(text) or not drawing.as_emoji(text):
+            continue
+        name = comment.split("#", 1)[1].split(None, 2)[2]
+        words = list(known.get(text.replace(EMOJI_STYLE, ""), []))
+        if name.startswith("flag: "):
+            # People may type a country without its accents, or its code.
+            words.append("".join(c for c in unicodedata.normalize("NFD", name) if ord(c) < 128))
+            words += ["".join(chr(ord(c) - 0x1F1E6 + ord("a")) for c in text if 0x1F1E6 <= ord(c) <= 0x1F1FF)]
+        yield text, name, " ".join(words)
+
+
+def symbols(drawing, taken, known):
     listed = [chr(code) for first, last in SYMBOL_BLOCKS for code in range(first, last + 1)]
     # The handpicked ones come first, since equally good matches keep the order of the table.
     for char in dict.fromkeys([*SYMBOLS, *listed]):
         if char in taken or unicodedata.category(char) in ("Cn", "Mn") or not drawing.as_text(char):
             continue
-        if char in RENAMED:
-            yield char, *RENAMED[char]
-        else:
-            yield char, plain(unicodedata.name(char)), EXTRA.get(char, "")
+        name, words = RENAMED.get(char) or (plain(unicodedata.name(char)), EXTRA.get(char, ""))
+        yield char, name, " ".join([words, *known.get(char, [])])
 
 
 def lines(kind, entries):
     for text, name, words in entries:
-        fields = [kind, text, name[0].upper() + name[1:], words.lower()]
+        # Each word once, and none that the name already has.
+        named = re.split(r"[\s:,]+", name.lower())
+        extra = dict.fromkeys(word for word in re.split(r"[\s:,]+", words.lower()) if word and word not in named)
+        fields = [kind, text, name[0].upper() + name[1:], " ".join(w for w in extra if not set(w) & set('"\\$'))]
         assert not any(c in field for field in fields for c in '\t\n"\\$'), fields
         yield "\t".join(fields)
 
 
 def main():
+    if len(sys.argv) != 2:
+        sys.exit(__doc__)
+    folder = pathlib.Path(sys.argv[1])
     drawing = Drawing()
-    pictures = list(emoji(drawing))
-    rows = [*lines("e", pictures), *lines("s", symbols(drawing, {text for text, *_ in pictures}))]
+    known = keywords(folder)
+    pictures = list(emoji(folder, drawing, known))
+    assert set(FIRST) <= {text for text, *_ in pictures}
+    pictures.sort(key=lambda entry: FIRST.index(entry[0]) if entry[0] in FIRST else len(FIRST))
+    rows = [*lines("e", pictures), *lines("s", symbols(drawing, {text for text, *_ in pictures}, known))]
     assert len({row.split("\t")[1] for row in rows}) == len(rows), "a character is listed twice"
     text = "\n".join(rows)
     (ROOT / "emoji_table.blood").write_text(
-        f"""/// Every emoji and symbol, made by `emoji/generate.py` from Unicode {unicodedata.unidata_version}. Do not edit.
+        f"""/// Every emoji and symbol, made by `emoji/generate.py` from Emoji 18.0, CLDR 49.0.0 and Unicode
+/// {unicodedata.unidata_version}. Do not edit.
 ///
-/// Copyright © 1991-2024 Unicode, Inc. The names are used under the Unicode License v3; see `emoji/README.md`.
+/// Copyright © 1991-2026 Unicode, Inc. Names and keywords are used under the Unicode License v3; see `emoji/README.md`.
 namespace bloodcast.emoji
 
 /// One line each: `e` for emoji or `s` for symbol, the character, its name, and more words to find it by, with tabs

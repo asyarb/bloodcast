@@ -26,6 +26,10 @@ test "the prefix finds emoji and symbols by name, by the start of a word, and by
     assert only(":rock").contains("🚀")
     assert only(":tears joy")[0] == "😂"
     assert only(":cmd")[0] == "⌘"
+    assert only(":red heart")[0] == "❤️"
+    assert only(":heart")[0] == "❤️"
+    assert only(":england").contains("🏴󠁧󠁢󠁥󠁮󠁧󠁿")
+    assert only(":woman technologist")[0] == "👩‍💻"
     assert only(":option key")[0] == "⌥"
     assert only(":em dash")[0] == "—"
     assert only(":alpha").contains("α")
@@ -36,15 +40,26 @@ test "the prefix finds emoji and symbols by name, by the start of a word, and by
     assert only(":zzzz").is_empty()
 }
 
+test "Unicode's keywords find emoji whose names do not say what they are for" {
+    let laughs = only(":laugh")
+    assert laughs.contains("😂") && laughs[0] == "🤣"
+    assert (laughs.find_index { t => t == "😂" }) < (laughs.find_index { t => t == "😹" })
+    assert only(":celebrate").contains("🎉")
+    assert only(":love").contains("❤️")
+    assert only(":currency").contains("€")
+    assert only("laugh")[..2] == ["🤣", "😂"] && only("laugh").len() == 3
+    assert only("celebrate")[0] == "🎉"
+}
+
 test "the prefix leaves out apps and files, and alone lists emoji with the used ones first" {
     let h = bloodcast.history.History {}
     assert run(h, ":rocket", ["Rocket"], ["rocket.txt"])[0] == "🚀"
     assert !run(h, ":rocket", ["Rocket"], ["rocket.txt"]).contains("Rocket")
     assert run(h, ":", ["Rocket"], ["rocket.txt"]).len() == 100
-    assert run(h, ":", [], [])[0] == "😀"
+    assert run(h, ":", [], [])[..2] == ["😊", "😂"]
     h.record(bloodcast.history.Pick { query: ":rocket", id: "🚀", at: 0 })
     assert run(h, ":", [], [])[0] == "🚀"
-    assert run(h, " : ", [], [])[1] == "😀"
+    assert run(h, " : ", [], [])[1] == "😊"
 }
 
 test "an ordinary search shows few emoji, only for whole words, and after good matches" {
@@ -54,7 +69,7 @@ test "an ordinary search shows few emoji, only for whole words, and after good m
     assert run(h, "of", [], []).is_empty()
     assert run(h, "arrow", [], []).len() == 3
     let found = run(h, "rocket", ["Rocket League", "Red Socket"], ["rocket.txt", "rocket plans.pdf"])
-    assert found == ["Rocket League", "rocket.txt", "🚀", "rocket plans.pdf", "Red Socket"]
+    assert found == ["Rocket League", "rocket.txt", "🚀", "rocket plans.pdf", "🧑‍🚀", "👨‍🚀", "Red Socket"]
     let hearts = run(h, "heart", ["Hearts"], ["heart rate.csv", "my heart.txt"])
     assert hearts.len() == 6
     assert hearts[..3] == ["Hearts", "heart rate.csv", "my heart.txt"]

@@ -125,31 +125,33 @@ is untested. That FSEvents reports dropped events was tested only with made-up r
 
 With the real home folder and a temporary data folder. Times run from sending a key into the app's event queue to the
 moment it starts drawing the new list, so they include about 1.5 ms that earlier tables leave out. The milestone 3 build
-was measured in turn with this one, in the same way, twice each.
+was measured in turn with this one, in the same way, twice each. After Unicode's keywords were added, which doubled the
+table, the build was measured again, in turn with the one before. The ranges cover both.
 
 | Measure | Milestone 3 | Milestone 4 |
 |---|---|---|
-| First key after launch | 14 to 15 ms | 6 ms |
+| First key after launch | 14 to 15 ms | 6 to 9 ms, mostly 6 |
 | 1 letter | median 2 ms, worst 2.1 ms | median 2 ms, worst 2.2 ms |
 | 2 letters | median 2.2 ms, worst 3.4 ms | median 2.1 ms, worst 2.8 ms |
-| 3 or more | median 1.9 ms, worst 3.6 ms | median 2.1 ms, worst 3.6 ms |
+| 3 or more | median 1.9 ms, worst 3.6 ms | median 2.1 ms, worst 3.8 ms |
 | `:` alone | | median 1.6 ms, 6 to 8 ms the first time |
-| `:` and more | | median 1.9 ms, worst 7.4 to 13 ms in four runs |
-| First opening after launch | 41 to 47 ms, 5 launches | 42 to 57 ms, about 20 launches: **over the target in about one of four** |
-| Later openings | median 12 to 15 ms, worst 25 ms | median 14 ms, worst 25 ms |
+| `:` and more | | median 2.6 ms (1.9 before keywords), worst usually 8 ms, once 15 ms |
+| First opening after launch | 41 to 47 ms, 5 launches | 40 to 62 ms, about 30 launches: **over the target in about one of five** |
+| Later openings | median 12 to 15 ms, worst 25 ms | median 9 to 14 ms, worst 25 ms |
 | CPU while hidden | | 0.010 to 0.014% over 9 and 14 s, about 7 wake-ups a second |
-| Memory while hidden | | 59 MB fresh, 70 MB after use, peak 89 MB |
-| Size of the program | 2.82 MB | 2.92 MB |
+| Memory while hidden | | 52 to 59 MB fresh, 62 to 70 MB after use, peak 89 MB |
+| Size of the program | 2.82 MB | 2.99 MB |
 
-- **The emoji search itself** takes 0.01 ms for `:`, 0.15 ms for `:s`, and adds 0.1 ms to an ordinary search
-  (`blood bench`). Reading the table at launch takes 0.3 ms. The slow cases are macOS drawing eight emoji for the first
+- **The emoji search itself** takes 0.01 ms for `:`, 0.28 ms for `:s`, and adds 0.2 ms to an ordinary search
+  (`blood bench`). Reading the table at launch takes 0.5 ms. The slow cases are macOS drawing eight emoji for the first
   time, after the results are known.
 - **First key, solved:** a profile showed macOS working out which languages the keyboard can type, for 7 ms. The shim now
   asks for that at launch.
 - **First opening, not solved:** a profile showed macOS loading parts of itself when a text field first gets the
   keyboard, such as password AutoFill.
 
-Seen in the running test build, in light and dark: emoji and symbols in the list, `:` alone and with words, the web row
+Seen in the running test build, in light and dark: emoji and symbols in the list, `:` alone and with words, emoji found
+by keyword with and without `:` (`laugh`, `celebrate`, `love`), couples and families drawn as one picture, the web row
 last and alone, copying six emoji and symbols, a copy that was made to fail, and Cmd+Enter doing nothing for emoji. A web
 search with spaces, `&`, `#`, `+`, `%`, quotes, `é` and `東京` was sent by the default browser to a local test server
 exactly as typed, and left nothing in the history. One real Google search was opened without an error; its page was not

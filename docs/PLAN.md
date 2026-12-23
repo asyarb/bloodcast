@@ -105,16 +105,17 @@ Search, ranking, usage history, clipboard rules and URL building do no I/O, so t
 - **Files and folders:** an in-memory index of about 120,000 entries on this Mac. It is saved to disk so
   search works immediately after launch, then checked against the disk in the background. File results
   start at two characters. [What is left out](#what-the-file-index-leaves-out) is listed below.
-- **Emoji and symbols:** a table built into the app from Unicode's published names: 1,647 emoji and 758 symbols (arrows,
-  maths, currency, punctuation, Greek, keyboard symbols). [What it leaves out](../emoji/README.md#what-is-left-out):
-  skin tones, joined emoji such as families, and what this macOS cannot draw. Unicode's keywords are still to be added,
-  so 🎉 is found by `party popper` but not by `celebrate`.
+- **Emoji and symbols:** a table built into the app from [Unicode's names and keywords](../emoji/README.md): 1,914 emoji and
+  758 symbols (arrows, maths, currency, punctuation, Greek, keyboard symbols). `laugh` finds 😂 and `celebrate` finds 🎉.
+  [Left out](../emoji/README.md#what-is-left-out): skin tones, and what this macOS cannot draw.
 - **Web:** always the last row, `Search Google for "..."`. It becomes the first row when nothing matches. The engines are
   data in `web.blood`: Google, DuckDuckGo and Kagi. Very long queries are cut to what a search engine accepts.
 
 #### When emoji appear
 
 - After `:`, only emoji and symbols are searched, by the beginnings of words. `:` alone lists the most used first.
+- A word in an emoji's name counts for more than one of its keywords. Equal matches start with a few everyday emoji,
+  chosen by hand, and then keep Unicode's order.
 - An ordinary search shows at most three, and only when every word typed, of three letters or more in all, is a whole
   word of theirs. One whose name is exactly what was typed comes after files that match exactly; others come after every
   good match.
@@ -251,10 +252,10 @@ so do not compare them.
 
 | Measure | Target | Milestone 0, empty panel | Milestone 1, 101 apps | Milestone 2, full history | Milestone 3, 120,000 files | Milestone 4, emoji and web |
 |---|---|---|---|---|---|---|
-| Shortcut to visible panel | under 50 ms | median 12 ms, worst 43 ms | median 8 ms, worst 46 ms | median 16 to 21 ms, first after launch 45 to 57 ms; [milestone 1 now measures the same](PLATFORM.md#milestone-2-measurements) | median 18 ms, first after launch 30 to 57 ms, [same as before](PLATFORM.md#milestone-3-measurements) | median 14 ms, first after launch 42 to 57 ms |
-| Keystroke to ranked results, all sources | under 8 ms | not measured | median 0.3 ms, worst 8.7 ms | median 0.3 ms, worst 8.3 ms | median 0.4 ms for one letter, 1.5 ms for two, 1.0 ms for more; worst 2.7 ms, but 8 to 9.6 ms for the first key after launch | [measured differently](PLATFORM.md#milestone-4-measurements): median 2 ms, first key 6 ms, up to 13 ms when new emoji are drawn |
+| Shortcut to visible panel | under 50 ms | median 12 ms, worst 43 ms | median 8 ms, worst 46 ms | median 16 to 21 ms, first after launch 45 to 57 ms; [milestone 1 now measures the same](PLATFORM.md#milestone-2-measurements) | median 18 ms, first after launch 30 to 57 ms, [same as before](PLATFORM.md#milestone-3-measurements) | median 9 to 14 ms, first after launch 40 to 62 ms |
+| Keystroke to ranked results, all sources | under 8 ms | not measured | median 0.3 ms, worst 8.7 ms | median 0.3 ms, worst 8.3 ms | median 0.4 ms for one letter, 1.5 ms for two, 1.0 ms for more; worst 2.7 ms, but 8 to 9.6 ms for the first key after launch | [measured differently](PLATFORM.md#milestone-4-measurements): median 2 ms, first key 6 to 9 ms, up to 15 ms when new emoji are drawn |
 | CPU while hidden | about 0%, including the clipboard check | 0.03%, no clipboard check yet | 0.01%, no clipboard check yet | 0.01%, no clipboard check yet | 0.014%, no clipboard check yet | 0.010 to 0.014%, no clipboard check yet |
-| Memory with the full index | under 150 MB | 26 MB before any index | 25 MB fresh, 37 MB after use, no file index yet | 27 MB fresh; 44 MB fresh and 56 MB after use with a full history; no file index yet | 50 to 78 MB, peak 87 MB | 59 to 70 MB, peak 89 MB |
+| Memory with the full index | under 150 MB | 26 MB before any index | 25 MB fresh, 37 MB after use, no file index yet | 27 MB fresh; 44 MB fresh and 56 MB after use with a full history; no file index yet | 50 to 78 MB, peak 87 MB | 52 to 70 MB, peak 89 MB |
 
 ## Milestones
 
@@ -296,9 +297,10 @@ permission prompts [need a person](PLATFORM.md#still-to-check-by-hand).
 Done when emoji are found by keyword and copied, and web queries with spaces, `&` and non-English text
 open correctly.
 
-Status: built, except that **search by keyword waits** for Unicode's keyword files, which need a download. Until then
-emoji are found by their official names, and by a few words added by hand. The rest was
-[seen in the running app](PLATFORM.md#milestone-4-measurements).
+Status: built. Emoji are found by Unicode's keywords as well as their names. What was
+[seen in the running app](PLATFORM.md#milestone-4-measurements) used input sent from inside a test build and a private
+clipboard. The real clipboard and the page a search opens
+[need a person](PLATFORM.md#still-to-check-by-hand).
 
 **5. Clipboard history.** Shim, recording, list, search, delete and clear, permission prompt.
 Done when copies from other apps appear, marked passwords do not, the limits hold, and idle CPU is still
